@@ -8,10 +8,12 @@ import { financeItemCreateSchema } from "$lib/server/validations";
 import {
     computeFinanceSummary,
     getFinanceListForUser,
+    getGroupMembers,
     getGroupWishlists,
     importFinanceItemsFromClaims,
     parseMemberPercentages,
     percentagesTotal,
+    redistributeMemberPercentages,
     setFinanceImportList,
     toMinorUnits,
     verifyUserCanManageFinanceList
@@ -26,6 +28,7 @@ export const load = (async ({ params }) => {
 
     const list = await getFinanceListForUser(params.id, user.id);
     const wishlists = await getGroupWishlists(list.groupId);
+    const groupMembers = await getGroupMembers(list.groupId);
 
     const members = list.members.map((member) => ({
         id: member.id,
@@ -74,6 +77,7 @@ export const load = (async ({ params }) => {
         items,
         summary,
         wishlists,
+        groupMembers,
         importListId: list.importListId,
         currentUserId: user.id,
         isOwner: list.ownerId === user.id
@@ -276,6 +280,101 @@ export const actions: Actions = {
             )
         );
 
+        return { success: true };
+    },
+
+    addMember: async ({ request, params }) => {
+        const user = requireLogin();
+        const $t = await getFormatter();
+        const list = await getFinanceListForUser(params.id, user.id);
+
+        if (list.ownerId !== user.id) {
+            return fail(403, { success: false, error: $t("errors.not-authorized") });
+        }
+
+        const form = await request.formData();
+        const rawName = form.get("name");
+        const name = typeof rawName === "string" ? rawName.trim() : "";
+        const rawMember = form.get("member");
+        const member = typeof rawMember === "string" ? rawMember.trim() : "";
+
+        // A name typed by hand takes precedence over the dropdown selection.
+        if (name !== "") {
+            if (list.members.some((existing) => existing.name === name)) {
+                return fail(400, { success: false, error: $t("errors.finance-member-already-in-list") });
+            }
+            await client.financeMember.create({ data: { listId: list.id, name, percentage: 0 } });
+            await redistributeMemberPercentages(list.id);
+            return { success: true };
+        }
+
+        if (member.startsWith("user:")) {
+            const userId = member.slice("user:".length);
+            const groupMembers = await getGroupMembers(list.groupId);
+            if (!groupMembers.some((groupMember) => groupMember.id === userId)) {
+                return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
+            }
+            if (list.members.some((existing) => existing.userId === userId)) {
+                return fail(400, { success: false, error: $t("errors.finance-member-already-in-list") });
+            }
+            await client.financeMember.create({ data: { listId: list.id, userId, percentage: 0 } });
+            await redistributeMemberPercentages(list.id);
+            return { success: true };
+        }
+
+        if (member.startsWith("list:")) {
+            const wishlistId = member.slice("list:".length);
+            const wishlists = await getGroupWishlists(list.groupId);
+            const wishlist = wishlists.find((candidate) => candidate.id === wishlistId);
+            if (!wishlist) {
+                return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
+            }
+            if (list.members.some((existing) => existing.name === wishlist.name)) {
+                return fail(400, { success: false, error: $t("errors.finance-member-already-in-list") });
+            }
+            await client.financeMember.create({ data: { listId: list.id, name: wishlist.name, percentage: 0 } });
+            await redistributeMemberPercentages(list.id);
+            return { success: true };
+        }
+
+        return fail(400, { success: false, error: $t("errors.finance-member-name-required") });
+    },
+
+    removeMember: async ({ request, params }) => {
+        const user = requireLogin();
+        const $t = await getFormatter();
+        const list = await getFinanceListForUser(params.id, user.id);
+
+        if (list.ownerId !== user.id) {
+            return fail(403, { success: false, error: $t("errors.not-authorized") });
+        }
+
+        const form = await request.formData();
+        const memberId = form.get("memberId");
+        if (typeof memberId !== "string") {
+            return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
+        }
+        const member = list.members.find((candidate) => candidate.id === memberId);
+        if (!member) {
+            return fail(404, { success: false, error: $t("errors.finance-member-not-in-list") });
+        }
+        if (member.userId === list.ownerId) {
+            return fail(400, { success: false, error: $t("errors.finance-owner-cannot-be-removed") });
+        }
+        // A registered member who paid an expense cannot be removed: the expense would keep pointing
+        // to a payer that is no longer part of the list, breaking the balance reconciliation.
+        if (member.userId) {
+            const paidItem = await client.financeItem.findFirst({
+                where: { listId: list.id, paidById: member.userId },
+                select: { id: true }
+            });
+            if (paidItem) {
+                return fail(400, { success: false, error: $t("errors.finance-payer-cannot-be-removed") });
+            }
+        }
+
+        await client.financeMember.delete({ where: { id: memberId } });
+        await redistributeMemberPercentages(list.id);
         return { success: true };
     },
 

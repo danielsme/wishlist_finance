@@ -298,6 +298,31 @@ export const parseNewFinanceMembers = (form: FormData): NewFinanceMember[] => {
 export const percentagesTotal = (members: { percentage: number }[]) =>
     Math.round(members.reduce((accum, member) => accum + member.percentage, 0) * 100) / 100;
 
+/**
+ * Recomputes the split percentages of a list so they add up to 100, distributing them evenly across
+ * the current members. Adding or removing a member would otherwise leave the total different from
+ * 100 and break the shares (allocateShares would no longer sum to the list total). The owner can
+ * fine-tune the values afterwards from the percentages editor.
+ */
+export const redistributeMemberPercentages = async (listId: string) => {
+    const members = await client.financeMember.findMany({
+        where: { listId },
+        select: { id: true },
+        orderBy: { id: "asc" }
+    });
+    if (members.length === 0) return;
+
+    const base = Math.floor((100 / members.length) * 100) / 100;
+    const shares = members.map(() => base);
+    shares[shares.length - 1] = Math.round((shares[shares.length - 1] + (100 - base * members.length)) * 100) / 100;
+
+    await client.$transaction(
+        members.map((member, index) =>
+            client.financeMember.update({ where: { id: member.id }, data: { percentage: shares[index] } })
+        )
+    );
+};
+
 export const createFinanceList = async (
     ownerId: string,
     groupId: string,

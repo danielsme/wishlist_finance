@@ -14,8 +14,9 @@
     const { data }: PageProps = $props();
     const t = getFormatter();
 
-    // svelte-ignore state_referenced_locally
-    let members = $state(data.members.map((member) => ({ ...member })));
+    // Editable split percentages, keyed by finance member id. Kept as overrides (instead of a copy of
+    // the members) so the row list can follow the server data when a member is added or removed.
+    let percentageInputs = $state<Record<string, number>>({});
 
     // The wishlist whose claimed/purchased items are imported into this finance list ("" means no import).
     // svelte-ignore state_referenced_locally
@@ -42,8 +43,7 @@
     let itemName = $state("");
     let itemPrice = $state<number | null>(null);
     // Only registered members can be payers because a finance item always references a user.
-    // svelte-ignore state_referenced_locally
-    const payers = data.members.filter((member) => member.userId);
+    const payers = $derived(data.members.filter((member) => member.userId));
     // svelte-ignore state_referenced_locally
     let itemPaidBy = $state(
         payers.some((member) => member.userId === data.currentUserId) ? data.currentUserId : (payers[0]?.userId ?? "")
@@ -52,13 +52,32 @@
     let deleteForms: Record<string, HTMLFormElement> = $state({});
     let deleteListForm: HTMLFormElement | undefined = $state();
 
-    // svelte-ignore state_referenced_locally
-    const memberNames = new Map(data.members.map((member) => [member.id, member.name]));
+    const memberNames = $derived(new Map(data.members.map((member) => [member.id, member.name])));
     const nameOf = (memberId: string) => memberNames.get(memberId) ?? "";
 
+    const memberPercentage = (member: { id: string; percentage: number }) =>
+        percentageInputs[member.id] ?? member.percentage;
+
+    const handlePercentageInput = (event: Event, memberId: string) => {
+        const value = Number((event.currentTarget as HTMLInputElement).value);
+        percentageInputs[memberId] = Number.isFinite(value) ? value : 0;
+    };
+
     const percentageTotal = $derived(
-        Math.round(members.reduce((accum, member) => accum + (Number(member.percentage) || 0), 0) * 100) / 100
+        Math.round(data.members.reduce((accum, member) => accum + (Number(memberPercentage(member)) || 0), 0) * 100) /
+            100
     );
+
+    // People that can still be added to the list (registered members and wishlists not already in it).
+    const addableUsers = $derived(
+        data.groupMembers.filter((candidate) => !data.members.some((member) => member.userId === candidate.id))
+    );
+    const addableWishlists = $derived(
+        data.wishlists.filter((wishlist) => !data.members.some((member) => member.name === wishlist.name))
+    );
+
+    let addMemberSelection = $state("");
+    let addMemberName = $state("");
 
     // svelte-ignore state_referenced_locally
     const priceDivisor = getMinorUnits(1, data.list.currency);
@@ -493,64 +512,141 @@
 
         {#if showPercentages}
             <form
+                id="percentages-form"
                 method="POST"
                 action="?/updatePercentages"
-                class="flex flex-col gap-4"
                 use:enhance={() =>
                     async ({ result, update }) => {
                         await update();
                         if (result.type === "success") {
+                            percentageInputs = {};
                             toaster.success({ description: $t("finance.percentages-saved") });
                         }
                     }}
-            >
-                <div class="flex flex-col gap-3">
-                    {#each members as member (member.id)}
-                        <div class="flex items-center gap-3">
-                            <Avatar class="size-9 shrink-0" user={member} />
-                            <span class="grow truncate">{member.name}</span>
-                            {#if data.isOwner}
-                                <div class="input-group w-28">
-                                    <input
-                                        class="ig-input text-right"
-                                        type="number"
-                                        min="0"
-                                        max="100"
-                                        step="0.01"
-                                        name={`percentage:${member.id}`}
-                                        bind:value={member.percentage}
-                                    />
-                                    <span class="ig-cell preset-tonal">%</span>
-                                </div>
-                            {:else}
-                                <span class="w-24 text-right font-bold">{member.percentage}%</span>
-                            {/if}
-                        </div>
-                    {/each}
-                </div>
+            ></form>
 
-                {#if data.isOwner}
-                    <div
-                        class="flex items-center justify-end gap-4 text-sm font-bold {Math.abs(percentageTotal - 100) <=
-                        0.001
-                            ? 'text-success-500'
-                            : 'text-error-500'}"
+            <div class="flex flex-col gap-3">
+                {#each data.members as member (member.id)}
+                    <div class="flex items-center gap-3">
+                        <Avatar class="size-9 shrink-0" user={member} />
+                        <span class="grow truncate">{member.name}</span>
+                        {#if data.isOwner}
+                            <div class="input-group w-28">
+                                <input
+                                    form="percentages-form"
+                                    class="ig-input text-right"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.01"
+                                    name={`percentage:${member.id}`}
+                                    value={memberPercentage(member)}
+                                    oninput={(event) => handlePercentageInput(event, member.id)}
+                                />
+                                <span class="ig-cell preset-tonal">%</span>
+                            </div>
+                        {:else}
+                            <span class="w-24 text-right font-bold">{member.percentage}%</span>
+                        {/if}
+                        {#if data.isOwner && member.userId !== data.list.ownerId}
+                            <form
+                                method="POST"
+                                action="?/removeMember"
+                                use:enhance={() =>
+                                    async ({ result, update }) => {
+                                        await update();
+                                        if (result.type === "success") {
+                                            percentageInputs = {};
+                                        }
+                                    }}
+                            >
+                                <input type="hidden" name="memberId" value={member.id} />
+                                <button
+                                    class="text-error-500 hover:text-error-300 btn btn-icon"
+                                    type="submit"
+                                    aria-label={$t("finance.remove")}
+                                    title={$t("finance.remove")}
+                                >
+                                    <iconify-icon icon="ion:trash"></iconify-icon>
+                                </button>
+                            </form>
+                        {/if}
+                    </div>
+                {/each}
+            </div>
+
+            {#if data.isOwner}
+                <div
+                    class="flex items-center justify-end gap-4 text-sm font-bold {Math.abs(percentageTotal - 100) <= 0.001
+                        ? 'text-success-500'
+                        : 'text-error-500'}"
+                >
+                    <span>{$t("finance.percentage-total")}: {percentageTotal}%</span>
+                    <button
+                        form="percentages-form"
+                        class="preset-filled-primary-500 btn"
+                        type="submit"
+                        disabled={Math.abs(percentageTotal - 100) > 0.001}
                     >
-                        <span>{$t("finance.percentage-total")}: {percentageTotal}%</span>
-                        <button
-                            class="preset-filled-primary-500 btn"
-                            type="submit"
-                            disabled={Math.abs(percentageTotal - 100) > 0.001}
-                        >
-                            <iconify-icon icon="ion:save"></iconify-icon>
-                            <span>{$t("finance.save-percentages")}</span>
+                        <iconify-icon icon="ion:save"></iconify-icon>
+                        <span>{$t("finance.save-percentages")}</span>
+                    </button>
+                </div>
+                {#if Math.abs(percentageTotal - 100) > 0.001}
+                    <p class="text-error-500 text-sm">{$t("finance.percentages-must-equal-100")}</p>
+                {/if}
+
+                <form
+                    method="POST"
+                    action="?/addMember"
+                    class="border-surface-200-800 flex flex-col gap-3 border-t pt-4"
+                    use:enhance={() =>
+                        async ({ result, update }) => {
+                            await update();
+                            if (result.type === "success") {
+                                percentageInputs = {};
+                                addMemberSelection = "";
+                                addMemberName = "";
+                                toaster.success({ description: $t("finance.member-added") });
+                            }
+                        }}
+                >
+                    <h3 class="text-sm font-bold">{$t("finance.add-person")}</h3>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <select class="select sm:w-56" name="member" bind:value={addMemberSelection}>
+                            <option value="">{$t("finance.add-member-select")}</option>
+                            {#if addableUsers.length > 0}
+                                <optgroup label={$t("finance.registered-members")}>
+                                    {#each addableUsers as candidate (candidate.id)}
+                                        <option value={`user:${candidate.id}`}>{candidate.name}</option>
+                                    {/each}
+                                </optgroup>
+                            {/if}
+                            {#if addableWishlists.length > 0}
+                                <optgroup label={$t("finance.people-from-wishlists")}>
+                                    {#each addableWishlists as wishlist (wishlist.id)}
+                                        <option value={`list:${wishlist.id}`}>{wishlist.name}</option>
+                                    {/each}
+                                </optgroup>
+                            {/if}
+                        </select>
+                        <span class="subtext shrink-0">{$t("finance.or")}</span>
+                        <input
+                            class="input sm:w-56"
+                            type="text"
+                            name="name"
+                            maxlength="120"
+                            bind:value={addMemberName}
+                            placeholder={$t("finance.person-name-placeholder")}
+                        />
+                        <button class="preset-filled-primary-500 btn" type="submit">
+                            <iconify-icon icon="ion:add"></iconify-icon>
+                            <span>{$t("finance.add-person")}</span>
                         </button>
                     </div>
-                    {#if Math.abs(percentageTotal - 100) > 0.001}
-                        <p class="text-error-500 text-sm">{$t("finance.percentages-must-equal-100")}</p>
-                    {/if}
-                {/if}
-            </form>
+                    <p class="subtext">{$t("finance.add-member-hint")}</p>
+                </form>
+            {/if}
         {/if}
     </section>
 
