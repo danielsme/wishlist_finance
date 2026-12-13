@@ -27,7 +27,6 @@ model User {
     preferredLanguage   String?
     managedLists        ListManager[]
     ownedFinanceLists   FinanceList[]         @relation("FinanceListOwner")
-    importFinanceLists  FinanceList[]         @relation("FinanceImportUser")
     financeMemberships  FinanceMember[]
     financeItemsPaid    FinanceItem[]         @relation("FinanceItemPayer")
     financeItemsAdded   FinanceItem[]         @relation("FinanceItemCreator")
@@ -106,6 +105,7 @@ model List {
     items           ListItem[]
     claims          ItemClaim[]
     description     String?
+    financeImportLists FinanceList[] @relation("FinanceImportList")
 
     @@index([ownerId])
     @@index([groupId])
@@ -236,15 +236,15 @@ model FinanceList {
     group     Group           @relation(fields: [groupId], references: [id], onDelete: Cascade)
     groupId   String
     currency  String          @default("EUR")
-    importUser   User?         @relation("FinanceImportUser", fields: [importUserId], references: [id], onDelete: SetNull)
-    importUserId String?
+    importList   List?        @relation("FinanceImportList", fields: [importListId], references: [id], onDelete: SetNull)
+    importListId String?
     createdAt DateTime        @default(now())
     members   FinanceMember[]
     items     FinanceItem[]
 
     @@index([ownerId])
     @@index([groupId])
-    @@index([importUserId])
+    @@index([importListId])
     @@map("finance_list")
 }
 
@@ -252,8 +252,9 @@ model FinanceMember {
     id         String      @id @unique @default(uuid())
     list       FinanceList @relation(fields: [listId], references: [id], onDelete: Cascade)
     listId     String
-    user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-    userId     String
+    user       User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    userId     String?
+    name       String?
     percentage Float       @default(0)
 
     @@unique([listId, userId])

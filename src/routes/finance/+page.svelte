@@ -11,26 +11,26 @@
 
     // One column per person involved in at least one of the visible lists, sorted by name.
     const people = $derived.by(() => {
-        const byId = new Map<string, { userId: string; name: string }>();
+        const byKey = new Map<string, { key: string; name: string }>();
         for (const list of data.lists) {
             for (const member of list.members) {
-                if (!byId.has(member.userId)) {
-                    byId.set(member.userId, { userId: member.userId, name: member.name });
+                if (!byKey.has(member.key)) {
+                    byKey.set(member.key, { key: member.key, name: member.name });
                 }
             }
         }
-        return [...byId.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+        return [...byKey.values()].toSorted((a, b) => a.name.localeCompare(b.name));
     });
 
-    const cellFor = (list: (typeof data.lists)[number], userId: string) =>
-        list.members.find((member) => member.userId === userId);
+    const cellFor = (list: (typeof data.lists)[number], key: string) =>
+        list.members.find((member) => member.key === key);
 
     // Net totals per person, summed from the subtotals of every list.
     const totals = $derived.by(() => {
         const map = new Map<string, number>();
         for (const list of data.lists) {
             for (const member of list.members) {
-                map.set(member.userId, (map.get(member.userId) ?? 0) + member.balance);
+                map.set(member.key, (map.get(member.key) ?? 0) + member.balance);
             }
         }
         return map;
@@ -45,10 +45,9 @@
             : (data.lists[0]?.currency ?? "")
     );
 
-    const balanceClass = (balance: number) =>
-        balance > 0 ? "text-success-500" : balance < 0 ? "text-error-500" : "";
+    const balanceClass = (balance: number) => (balance > 0 ? "text-success-500" : balance < 0 ? "text-error-500" : "");
 
-    const nameById = $derived(new Map(people.map((person) => [person.userId, person.name])));
+    const nameById = $derived(new Map(people.map((person) => [person.key, person.name])));
 </script>
 
 <div class="flex flex-wrap-reverse items-start justify-between gap-2 pb-4 print:hidden">
@@ -74,7 +73,7 @@
                 <tr>
                     <th>{$t("finance.name")}</th>
                     <th class="text-right">{$t("finance.total")}</th>
-                    {#each people as person (person.userId)}
+                    {#each people as person (person.key)}
                         <th class="text-right">
                             <div class="flex items-center justify-end gap-2">
                                 <Avatar class="size-6 shrink-0" user={person} />
@@ -101,8 +100,8 @@
                         <td class="text-right align-top">
                             <span class="font-bold">{formatNumberAsPrice(list.currency, list.total)}</span>
                         </td>
-                        {#each people as person (person.userId)}
-                            {@const cell = cellFor(list, person.userId)}
+                        {#each people as person (person.key)}
+                            {@const cell = cellFor(list, person.key)}
                             <td class="text-right align-top">
                                 {#if cell}
                                     <div class="flex flex-col items-end">
@@ -133,8 +132,8 @@
                 <tr class="font-bold">
                     <td>{$t("finance.total")}</td>
                     <td class="text-right">{formatNumberAsPrice(totalCurrency, grandTotal)}</td>
-                    {#each people as person (person.userId)}
-                        {@const total = totals.get(person.userId) ?? 0}
+                    {#each people as person (person.key)}
+                        {@const total = totals.get(person.key) ?? 0}
                         <td class="text-right">
                             <span class={balanceClass(total)}>{formatNumberAsPrice(totalCurrency, total)}</span>
                         </td>
@@ -146,7 +145,9 @@
     </div>
     <p class="subtext pt-2">{$t("finance.balance-explainer")}</p>
 
-    <section class="card preset-filled-surface-100-900 inset-ring-surface-200-800 mt-4 flex flex-col gap-4 p-4 inset-ring">
+    <section
+        class="card preset-filled-surface-100-900 inset-ring-surface-200-800 mt-4 flex flex-col gap-4 p-4 inset-ring"
+    >
         <h2 class="text-lg font-bold">{$t("finance.reimbursements")}</h2>
         {#if data.reimbursements.length === 0}
             <p class="text-success-500 flex items-center gap-2">
@@ -166,8 +167,8 @@
                     <tbody>
                         {#each data.reimbursements as reimbursement, index (index)}
                             <tr>
-                                <td>{nameById.get(reimbursement.fromUserId) ?? ""}</td>
-                                <td>{nameById.get(reimbursement.toUserId) ?? ""}</td>
+                                <td>{nameById.get(reimbursement.fromKey) ?? ""}</td>
+                                <td>{nameById.get(reimbursement.toKey) ?? ""}</td>
                                 <td class="text-right font-bold">
                                     {formatNumberAsPrice(totalCurrency, reimbursement.amount)}
                                 </td>

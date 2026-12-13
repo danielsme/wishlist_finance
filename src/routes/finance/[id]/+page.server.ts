@@ -8,11 +8,11 @@ import { financeItemCreateSchema } from "$lib/server/validations";
 import {
     computeFinanceSummary,
     getFinanceListForUser,
-    getGroupMembers,
+    getGroupWishlists,
     importFinanceItemsFromClaims,
     parseMemberPercentages,
     percentagesTotal,
-    setFinanceImportUser,
+    setFinanceImportList,
     toMinorUnits,
     verifyUserCanManageFinanceList
 } from "$lib/server/finance";
@@ -21,17 +21,18 @@ import { resolve } from "$app/paths";
 export const load = (async ({ params }) => {
     const user = requireLogin();
 
-    // Import the items that the selected user claimed or marked as purchased.
+    // Import the items claimed or marked as purchased in the selected wishlist.
     await importFinanceItemsFromClaims(params.id);
 
     const list = await getFinanceListForUser(params.id, user.id);
-    const groupMembers = await getGroupMembers(list.groupId);
+    const wishlists = await getGroupWishlists(list.groupId);
 
     const members = list.members.map((member) => ({
+        id: member.id,
         userId: member.userId,
-        name: member.user.name,
-        username: member.user.username,
-        picture: member.user.picture,
+        name: member.user?.name ?? member.name ?? "",
+        username: member.user?.username ?? "",
+        picture: member.user?.picture ?? null,
         percentage: member.percentage
     }));
 
@@ -72,34 +73,34 @@ export const load = (async ({ params }) => {
         members,
         items,
         summary,
-        groupMembers,
-        importUserId: list.importUserId,
+        wishlists,
+        importListId: list.importListId,
         currentUserId: user.id,
         isOwner: list.ownerId === user.id
     };
 }) satisfies PageServerLoad;
 
 export const actions: Actions = {
-    setImportUser: async ({ request, params }) => {
+    setImportList: async ({ request, params }) => {
         const user = requireLogin();
         const $t = await getFormatter();
         const list = await getFinanceListForUser(params.id, user.id);
 
         const form = await request.formData();
-        const raw = form.get("userId");
-        const importUserId = typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
+        const raw = form.get("listId");
+        const importListId = typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
 
-        if (importUserId) {
-            const isGroupMember = await client.userGroupMembership.findFirst({
-                where: { userId: importUserId, groupId: list.groupId },
+        if (importListId) {
+            const isGroupList = await client.list.findFirst({
+                where: { id: importListId, groupId: list.groupId },
                 select: { id: true }
             });
-            if (!isGroupMember) {
-                return fail(400, { success: false, error: $t("errors.user-not-in-group") });
+            if (!isGroupList) {
+                return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
             }
         }
 
-        await setFinanceImportUser(list.id, importUserId);
+        await setFinanceImportList(list.id, importListId);
         return { success: true };
     },
 
@@ -258,8 +259,8 @@ export const actions: Actions = {
 
         const form = await request.formData();
         const members = parseMemberPercentages(form);
-        const memberIds = new Set(list.members.map((member) => member.userId));
-        if (members.length !== memberIds.size || members.some((member) => !memberIds.has(member.userId))) {
+        const memberIds = new Set(list.members.map((member) => member.id));
+        if (members.length !== memberIds.size || members.some((member) => !memberIds.has(member.memberId))) {
             return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
         }
         if (Math.abs(percentagesTotal(members) - 100) > 0.001) {
@@ -269,7 +270,7 @@ export const actions: Actions = {
         await client.$transaction(
             members.map((member) =>
                 client.financeMember.update({
-                    where: { listId_userId: { listId: list.id, userId: member.userId } },
+                    where: { id: member.memberId },
                     data: { percentage: member.percentage }
                 })
             )

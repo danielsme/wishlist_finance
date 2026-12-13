@@ -12,13 +12,11 @@ export const load = (async () => {
     const balances = new Map<string, number>();
     for (const list of lists) {
         for (const member of list.members) {
-            balances.set(member.userId, (balances.get(member.userId) ?? 0) + member.balance);
+            balances.set(member.key, (balances.get(member.key) ?? 0) + member.balance);
         }
     }
 
-    const reimbursements = computeReimbursements(
-        [...balances.entries()].map(([userId, balance]) => ({ userId, balance }))
-    );
+    const reimbursements = computeReimbursements([...balances.entries()].map(([key, balance]) => ({ key, balance })));
 
     return {
         lists,

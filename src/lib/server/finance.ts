@@ -3,7 +3,8 @@ import { client } from "./prisma";
 import { getFormatter } from "./i18n";
 
 export interface FinanceMemberView {
-    userId: string;
+    id: string;
+    userId: string | null;
     name: string;
     username: string;
     picture: string | null;
@@ -30,8 +31,8 @@ export interface FinanceItemView {
 }
 
 export interface FinanceReimbursement {
-    fromUserId: string;
-    toUserId: string;
+    fromKey: string;
+    toKey: string;
     amount: number;
 }
 
@@ -43,7 +44,8 @@ export interface FinanceSummary {
 }
 
 export interface FinanceListMemberSummary {
-    userId: string;
+    key: string;
+    userId: string | null;
     name: string;
     percentage: number;
     balance: number;
@@ -69,6 +71,21 @@ export interface GroupMemberView {
     picture: string | null;
 }
 
+export interface GroupWishlistView {
+    id: string;
+    name: string;
+    ownerId: string;
+    ownerName: string;
+}
+
+/**
+ * Builds a stable identity for a finance member across lists. Registered members are keyed by their
+ * user id, while non-registered people are keyed by their name so the same person aggregates even if
+ * they appear in several lists.
+ */
+export const financePersonKey = (userId: string | null, name: string) =>
+    userId ? `user:${userId}` : `person:${name}`;
+
 /**
  * Returns the members of a group, sorted by name. Used to pick the participants of a finance list.
  */
@@ -83,23 +100,42 @@ export const getGroupMembers = async (groupId: string): Promise<GroupMemberView[
 };
 
 /**
- * Auto-imports the wishlist items that the selected user of a finance list claimed or marked as
- * purchased. When no user is selected nothing is imported. Every imported expense keeps a reference
- * to the original item (link and original price) while the effective price stays editable.
+ * Returns the named wishlists of a group. Each wishlist represents a person (its owner) and can be
+ * used either as a non-registered participant or as the source of imported expenses.
+ */
+export const getGroupWishlists = async (groupId: string): Promise<GroupWishlistView[]> => {
+    const lists = await client.list.findMany({
+        where: { groupId, name: { not: null } },
+        select: { id: true, name: true, ownerId: true, owner: { select: { name: true } } }
+    });
+    return lists
+        .map((list) => ({
+            id: list.id,
+            name: list.name ?? "",
+            ownerId: list.ownerId,
+            ownerName: list.owner.name
+        }))
+        .toSorted((a, b) => a.name.localeCompare(b.name));
+};
+
+/**
+ * Auto-imports the wishlist items that were claimed or marked as purchased in the wishlist selected
+ * as the import source of a finance list. When no wishlist is selected nothing is imported. Every
+ * imported expense keeps a reference to the original item (link and original price) while the
+ * effective price stays editable.
  */
 export const importFinanceItemsFromClaims = async (listId: string) => {
     const list = await client.financeList.findUnique({
         where: { id: listId },
-        select: { id: true, groupId: true, importUserId: true }
+        select: { id: true, importListId: true }
     });
-    if (!list || !list.importUserId) return;
+    if (!list || !list.importListId) return;
 
     const claims = await client.itemClaim.findMany({
         where: {
             claimedById: { not: null },
             quantity: { gt: 0 },
-            item: { userId: list.importUserId },
-            list: { groupId: list.groupId }
+            listId: list.importListId
         },
         include: {
             item: { include: { itemPrice: true } }
@@ -176,12 +212,12 @@ export const importFinanceItemsFromClaims = async (listId: string) => {
 };
 
 /**
- * Sets the user whose wishlist is imported into the finance list and rebuilds the imported expenses.
- * Passing `null` clears the selection and removes every imported expense.
+ * Sets the wishlist whose claimed/purchased items are imported into the finance list and rebuilds
+ * the imported expenses. Passing `null` clears the selection and removes every imported expense.
  */
-export const setFinanceImportUser = async (listId: string, importUserId: string | null) => {
+export const setFinanceImportList = async (listId: string, importListId: string | null) => {
     await client.financeItem.deleteMany({ where: { listId, claimId: { not: null } } });
-    await client.financeList.update({ where: { id: listId }, data: { importUserId } });
+    await client.financeList.update({ where: { id: listId }, data: { importListId } });
     await importFinanceItemsFromClaims(listId);
 };
 
@@ -202,17 +238,62 @@ export const toMinorUnits = (value: number, currency: string) =>
     Math.round(value * Math.pow(10, getMaxFractionDigits(currency)));
 
 /**
- * Reads the member percentages submitted as `percentage:<userId>` form fields.
+ * Reads the member percentages submitted as `percentage:<memberId>` form fields (used when editing
+ * the percentages of an existing finance list).
  */
 export const parseMemberPercentages = (form: FormData) => {
-    const members: { userId: string; percentage: number }[] = [];
+    const members: { memberId: string; percentage: number }[] = [];
     for (const [key, value] of form.entries()) {
         if (typeof value !== "string" || !key.startsWith("percentage:")) continue;
-        const userId = key.slice("percentage:".length);
+        const memberId = key.slice("percentage:".length);
         const percentage = value.trim() === "" ? 0 : Number(value);
-        members.push({ userId, percentage: Number.isFinite(percentage) ? percentage : 0 });
+        members.push({ memberId, percentage: Number.isFinite(percentage) ? percentage : 0 });
     }
     return members;
+};
+
+export interface NewFinanceMember {
+    key: string;
+    type: "user" | "list" | "name";
+    value: string;
+    percentage: number;
+}
+
+/**
+ * Reads the participants selected while creating a finance list. Each participant is submitted as a
+ * triple `memberType:<key>`, `memberValue:<key>` and `memberPercentage:<key>` where the type is
+ * `user` (a registered group member), `list` (a wishlist representing a non-registered person) or
+ * `name` (a free-typed person).
+ */
+export const parseNewFinanceMembers = (form: FormData): NewFinanceMember[] => {
+    const entries = new Map<string, Partial<NewFinanceMember>>();
+    const get = (key: string) => {
+        let entry = entries.get(key);
+        if (!entry) {
+            entry = { key };
+            entries.set(key, entry);
+        }
+        return entry;
+    };
+
+    for (const [field, raw] of form.entries()) {
+        if (typeof raw !== "string") continue;
+        const match = /^member(Type|Value|Percentage):(.+)$/.exec(field);
+        if (!match) continue;
+        const entry = get(match[2]);
+        if (match[1] === "Type") {
+            entry.type = raw as NewFinanceMember["type"];
+        } else if (match[1] === "Value") {
+            entry.value = raw;
+        } else {
+            const percentage = raw.trim() === "" ? 0 : Number(raw);
+            entry.percentage = Number.isFinite(percentage) ? percentage : 0;
+        }
+    }
+
+    return [...entries.values()]
+        .filter((entry): entry is NewFinanceMember => Boolean(entry.type && entry.value))
+        .map((entry) => ({ ...entry, percentage: entry.percentage ?? 0 }));
 };
 
 export const percentagesTotal = (members: { percentage: number }[]) =>
@@ -222,11 +303,10 @@ export const createFinanceList = async (
     ownerId: string,
     groupId: string,
     data: { name: string; currency: string },
-    members: { userId: string; percentage: number }[]
+    members: { userId: string | null; name: string | null; percentage: number }[]
 ) => {
-    const memberIds = new Set(members.map((m) => m.userId));
-    if (!memberIds.has(ownerId)) {
-        members = [...members, { userId: ownerId, percentage: members.length === 0 ? 100 : 0 }];
+    if (!members.some((member) => member.userId === ownerId)) {
+        members = [...members, { userId: ownerId, name: null, percentage: members.length === 0 ? 100 : 0 }];
     }
 
     return client.financeList.create({
@@ -236,7 +316,11 @@ export const createFinanceList = async (
             ownerId,
             groupId,
             members: {
-                create: members.map((m) => ({ userId: m.userId, percentage: m.percentage }))
+                create: members.map((member) => ({
+                    userId: member.userId,
+                    name: member.name,
+                    percentage: member.percentage
+                }))
             }
         }
     });
@@ -267,15 +351,15 @@ const allocateShares = (total: number, percentages: number[]): number[] => {
  * Greedy debt simplification: matches the largest debtor with the largest creditor.
  */
 export const computeReimbursements = (
-    members: { userId: string; balance: number }[]
+    members: { key: string; balance: number }[]
 ): FinanceReimbursement[] => {
     const creditors = members
         .filter((m) => m.balance > 0)
-        .map((m) => ({ userId: m.userId, amount: m.balance }))
+        .map((m) => ({ key: m.key, amount: m.balance }))
         .toSorted((a, b) => b.amount - a.amount);
     const debtors = members
         .filter((m) => m.balance < 0)
-        .map((m) => ({ userId: m.userId, amount: -m.balance }))
+        .map((m) => ({ key: m.key, amount: -m.balance }))
         .toSorted((a, b) => b.amount - a.amount);
 
     const reimbursements: FinanceReimbursement[] = [];
@@ -284,7 +368,7 @@ export const computeReimbursements = (
     while (i < creditors.length && j < debtors.length) {
         const amount = Math.min(creditors[i].amount, debtors[j].amount);
         if (amount > 0) {
-            reimbursements.push({ fromUserId: debtors[j].userId, toUserId: creditors[i].userId, amount });
+            reimbursements.push({ fromKey: debtors[j].key, toKey: creditors[i].key, amount });
         }
         creditors[i].amount -= amount;
         debtors[j].amount -= amount;
@@ -295,7 +379,14 @@ export const computeReimbursements = (
 };
 
 export const computeFinanceSummary = (
-    members: { userId: string; name: string; username: string; picture: string | null; percentage: number }[],
+    members: {
+        id: string;
+        userId: string | null;
+        name: string;
+        username: string;
+        picture: string | null;
+        percentage: number;
+    }[],
     items: { price: number; quantity: number; paidById: string; excluded?: boolean }[]
 ): FinanceSummary => {
     const included = items.filter((item) => !item.excluded);
@@ -311,8 +402,9 @@ export const computeFinanceSummary = (
     }
 
     const memberViews: FinanceMemberView[] = members.map((member, idx) => {
-        const paid = paidByUser.get(member.userId) ?? 0;
+        const paid = member.userId ? (paidByUser.get(member.userId) ?? 0) : 0;
         return {
+            id: member.id,
             userId: member.userId,
             name: member.name,
             username: member.username,
@@ -328,7 +420,7 @@ export const computeFinanceSummary = (
         total,
         percentageTotal: members.reduce((accum, m) => accum + m.percentage, 0),
         members: memberViews,
-        reimbursements: computeReimbursements(memberViews)
+        reimbursements: computeReimbursements(memberViews.map((member) => ({ key: member.id, balance: member.balance })))
     };
 };
 
@@ -341,7 +433,13 @@ export const getFinanceListsForUser = async (userId: string, groupId: string): P
         orderBy: { createdAt: "desc" },
         include: {
             members: {
-                select: { userId: true, percentage: true, user: { select: { name: true } } }
+                select: {
+                    id: true,
+                    userId: true,
+                    name: true,
+                    percentage: true,
+                    user: { select: { name: true } }
+                }
             },
             items: { select: { price: true, quantity: true, paidById: true, excluded: true } }
         }
@@ -351,8 +449,9 @@ export const getFinanceListsForUser = async (userId: string, groupId: string): P
         // Reuse the detail-page math so the per-member balance matches the list view.
         const summary = computeFinanceSummary(
             list.members.map((member) => ({
+                id: member.id,
                 userId: member.userId,
-                name: member.user.name,
+                name: member.user?.name ?? member.name ?? "",
                 username: "",
                 picture: null,
                 percentage: member.percentage
@@ -371,6 +470,7 @@ export const getFinanceListsForUser = async (userId: string, groupId: string): P
             total: summary.total,
             isOwner: list.ownerId === userId,
             members: summary.members.map((member) => ({
+                key: financePersonKey(member.userId, member.name),
                 userId: member.userId,
                 name: member.name,
                 percentage: member.percentage,
@@ -390,8 +490,7 @@ export const getFinanceListForUser = async (listId: string, userId: string) => {
             members: {
                 include: {
                     user: { select: { id: true, name: true, username: true, picture: true } }
-                },
-                orderBy: { user: { name: "asc" } }
+                }
             },
             items: {
                 include: {

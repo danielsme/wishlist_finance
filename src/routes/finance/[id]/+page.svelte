@@ -17,9 +17,9 @@
     // svelte-ignore state_referenced_locally
     let members = $state(data.members.map((member) => ({ ...member })));
 
-    // The user whose wishlist is imported into this finance list ("" means no import).
+    // The wishlist whose claimed/purchased items are imported into this finance list ("" means no import).
     // svelte-ignore state_referenced_locally
-    let importUserId = $state(data.importUserId ?? "");
+    let importListId = $state(data.importListId ?? "");
 
     // Inline editing of the finance list name.
     let editingName = $state(false);
@@ -41,15 +41,20 @@
 
     let itemName = $state("");
     let itemPrice = $state<number | null>(null);
+    // Only registered members can be payers because a finance item always references a user.
     // svelte-ignore state_referenced_locally
-    let itemPaidBy = $state(data.members.some((m) => m.userId === data.currentUserId) ? data.currentUserId : data.members[0]?.userId ?? "");
+    const payers = data.members.filter((member) => member.userId);
+    // svelte-ignore state_referenced_locally
+    let itemPaidBy = $state(
+        payers.some((member) => member.userId === data.currentUserId) ? data.currentUserId : (payers[0]?.userId ?? "")
+    );
 
     let deleteForms: Record<string, HTMLFormElement> = $state({});
     let deleteListForm: HTMLFormElement | undefined = $state();
 
     // svelte-ignore state_referenced_locally
-    const memberNames = new Map(data.members.map((member) => [member.userId, member.name]));
-    const nameOf = (userId: string) => memberNames.get(userId) ?? "";
+    const memberNames = new Map(data.members.map((member) => [member.id, member.name]));
+    const nameOf = (memberId: string) => memberNames.get(memberId) ?? "";
 
     const percentageTotal = $derived(
         Math.round(members.reduce((accum, member) => accum + (Number(member.percentage) || 0), 0) * 100) / 100
@@ -94,7 +99,7 @@
     );
 
     $effect(() => {
-        importUserId = data.importUserId ?? "";
+        importListId = data.importListId ?? "";
     });
 
     $effect(() => {
@@ -119,13 +124,14 @@
                 method="POST"
                 action="?/rename"
                 class="flex flex-wrap items-center gap-2"
-                use:enhance={() => async ({ result, update }) => {
-                    await update();
-                    if (result.type === "success") {
-                        editingName = false;
-                        toaster.success({ description: $t("finance.name-updated") });
-                    }
-                }}
+                use:enhance={() =>
+                    async ({ result, update }) => {
+                        await update();
+                        if (result.type === "success") {
+                            editingName = false;
+                            toaster.success({ description: $t("finance.name-updated") });
+                        }
+                    }}
             >
                 <input name="name" class="input w-64" bind:value={nameInput} required maxlength="120" />
                 <button class="preset-filled-primary-500 btn btn-icon" type="submit" aria-label={$t("general.save")}>
@@ -188,35 +194,36 @@
     <section class="card preset-filled-surface-100-900 inset-ring-surface-200-800 flex flex-col gap-4 p-4 inset-ring">
         <div class="flex flex-col">
             <h2 class="text-lg font-bold">{$t("finance.who-is-this-list-for")}</h2>
-            <p class="subtext">{$t("finance.import-user-hint")}</p>
+            <p class="subtext">{$t("finance.import-list-hint")}</p>
         </div>
         <form
             method="POST"
-            action="?/setImportUser"
-            use:enhance={() => async ({ result, update }) => {
-                await update();
-                if (result.type === "success") {
-                    toaster.success({ description: $t("finance.import-user-saved") });
-                }
-            }}
+            action="?/setImportList"
+            use:enhance={() =>
+                async ({ result, update }) => {
+                    await update();
+                    if (result.type === "success") {
+                        toaster.success({ description: $t("finance.import-user-saved") });
+                    }
+                }}
         >
-            <label class="label w-full sm:w-80" for="importUserId">
-                <span>{$t("finance.import-user")}</span>
+            <label class="label w-full sm:w-80" for="importListId">
+                <span>{$t("finance.import-list")}</span>
                 <select
-                    id="importUserId"
-                    name="userId"
+                    id="importListId"
+                    name="listId"
                     class="select"
-                    bind:value={importUserId}
+                    bind:value={importListId}
                     onchange={(event) => (event.currentTarget as HTMLSelectElement).form?.requestSubmit()}
                 >
                     <option value="">{$t("finance.import-none")}</option>
-                    {#each data.groupMembers as member (member.id)}
-                        <option value={member.id}>{member.name}</option>
+                    {#each data.wishlists as wishlist (wishlist.id)}
+                        <option value={wishlist.id}>{wishlist.name}</option>
                     {/each}
                 </select>
             </label>
             <noscript>
-                <button class="preset-filled-primary-500 btn mt-2" type="submit">{$t("finance.import-user")}</button>
+                <button class="preset-filled-primary-500 btn mt-2" type="submit">{$t("finance.import-list")}</button>
             </noscript>
         </form>
     </section>
@@ -228,7 +235,7 @@
         </div>
 
         {#if data.items.length === 0}
-            <p class="subtext">{data.importUserId ? $t("finance.no-claimed-items") : $t("finance.no-user-selected")}</p>
+            <p class="subtext">{data.importListId ? $t("finance.no-claimed-items") : $t("finance.no-user-selected")}</p>
         {:else}
             <div class="overflow-x-auto">
                 <table class="table">
@@ -274,8 +281,8 @@
                                         value={paidByValue(item)}
                                         onchange={(event) => handlePaidByChange(event, item.id)}
                                     >
-                                        {#each data.members as member (member.userId)}
-                                            <option value={member.userId}>{member.name}</option>
+                                        {#each payers as payer (payer.id)}
+                                            <option value={payer.userId}>{payer.name}</option>
                                         {/each}
                                     </select>
                                 </td>
@@ -333,9 +340,10 @@
                                         <form
                                             method="POST"
                                             action="?/toggleItemExcluded"
-                                            use:enhance={() => async ({ update }) => {
-                                                await update();
-                                            }}
+                                            use:enhance={() =>
+                                                async ({ update }) => {
+                                                    await update();
+                                                }}
                                         >
                                             <input type="hidden" name="itemId" value={item.id} />
                                             <button
@@ -344,7 +352,9 @@
                                                 aria-label={item.excluded
                                                     ? $t("finance.include-item")
                                                     : $t("finance.exclude-item")}
-                                                title={item.excluded ? $t("finance.include-item") : $t("finance.exclude-item")}
+                                                title={item.excluded
+                                                    ? $t("finance.include-item")
+                                                    : $t("finance.exclude-item")}
                                             >
                                                 <iconify-icon
                                                     icon={item.excluded ? "ion:eye-off-outline" : "ion:eye-outline"}
@@ -369,7 +379,9 @@
                                                     </button>
                                                 {/snippet}
                                                 {#snippet description()}
-                                                    {$t("finance.delete-item-confirmation", { values: { name: item.name } })}
+                                                    {$t("finance.delete-item-confirmation", {
+                                                        values: { name: item.name }
+                                                    })}
                                                 {/snippet}
                                             </ConfirmModal>
                                         {/if}
@@ -381,22 +393,24 @@
                 </table>
             </div>
 
-            <form id="prices-form" method="POST" action="?/updateItems" use:enhance={() => async ({ result, update }) => {
-                await update();
-                if (result.type === "success") {
-                    toaster.success({ description: $t("finance.prices-saved") });
-                }
-            }}>
-                <div class="flex items-center justify-between border-t border-surface-200-800 pt-3 font-bold">
+            <form
+                id="prices-form"
+                method="POST"
+                action="?/updateItems"
+                use:enhance={() =>
+                    async ({ result, update }) => {
+                        await update();
+                        if (result.type === "success") {
+                            toaster.success({ description: $t("finance.prices-saved") });
+                        }
+                    }}
+            >
+                <div class="border-surface-200-800 flex items-center justify-between border-t pt-3 font-bold">
                     <span>{$t("finance.total")}</span>
                     <span>{formatAmount(liveTotal)}</span>
                 </div>
                 <div class="flex flex-wrap items-center justify-end gap-3 pt-3">
-                    <button
-                        class="preset-tonal btn"
-                        type="button"
-                        onclick={() => (showExtraForm = !showExtraForm)}
-                    >
+                    <button class="preset-tonal btn" type="button" onclick={() => (showExtraForm = !showExtraForm)}>
                         <iconify-icon icon={showExtraForm ? "ion:close" : "ion:add"}></iconify-icon>
                         <span>{$t("finance.add-extra-expense")}</span>
                     </button>
@@ -410,21 +424,24 @@
     </section>
 
     {#if showExtraForm}
-        <section class="card preset-filled-surface-100-900 inset-ring-surface-200-800 flex flex-col gap-4 p-4 inset-ring">
+        <section
+            class="card preset-filled-surface-100-900 inset-ring-surface-200-800 flex flex-col gap-4 p-4 inset-ring"
+        >
             <h2 class="text-lg font-bold">{$t("finance.add-extra-expense")}</h2>
             <form
                 method="POST"
                 action="?/addItem"
                 class="grid grid-cols-1 gap-4 md:grid-cols-3"
-                use:enhance={() => async ({ result, update }) => {
-                    await update();
-                    if (result.type === "success") {
-                        itemName = "";
-                        itemPrice = null;
-                        itemPaidBy = data.currentUserId;
-                        toaster.success({ description: $t("finance.extra-expense-added") });
-                    }
-                }}
+                use:enhance={() =>
+                    async ({ result, update }) => {
+                        await update();
+                        if (result.type === "success") {
+                            itemName = "";
+                            itemPrice = null;
+                            itemPaidBy = data.currentUserId;
+                            toaster.success({ description: $t("finance.extra-expense-added") });
+                        }
+                    }}
             >
                 <label class="label" for="itemName">
                     <span>{$t("finance.extra-expense-name")}</span>
@@ -447,8 +464,8 @@
                 <label class="label" for="itemPaidBy">
                     <span>{$t("finance.paid-by")}</span>
                     <select id="itemPaidBy" name="paidById" class="select" bind:value={itemPaidBy}>
-                        {#each data.members as member (member.userId)}
-                            <option value={member.userId}>{member.name}</option>
+                        {#each payers as payer (payer.id)}
+                            <option value={payer.userId}>{payer.name}</option>
                         {/each}
                     </select>
                 </label>
@@ -475,14 +492,20 @@
         </button>
 
         {#if showPercentages}
-            <form method="POST" action="?/updatePercentages" class="flex flex-col gap-4" use:enhance={() => async ({ result, update }) => {
-                await update();
-                if (result.type === "success") {
-                    toaster.success({ description: $t("finance.percentages-saved") });
-                }
-            }}>
+            <form
+                method="POST"
+                action="?/updatePercentages"
+                class="flex flex-col gap-4"
+                use:enhance={() =>
+                    async ({ result, update }) => {
+                        await update();
+                        if (result.type === "success") {
+                            toaster.success({ description: $t("finance.percentages-saved") });
+                        }
+                    }}
+            >
                 <div class="flex flex-col gap-3">
-                    {#each members as member (member.userId)}
+                    {#each members as member (member.id)}
                         <div class="flex items-center gap-3">
                             <Avatar class="size-9 shrink-0" user={member} />
                             <span class="grow truncate">{member.name}</span>
@@ -494,7 +517,7 @@
                                         min="0"
                                         max="100"
                                         step="0.01"
-                                        name={`percentage:${member.userId}`}
+                                        name={`percentage:${member.id}`}
                                         bind:value={member.percentage}
                                     />
                                     <span class="ig-cell preset-tonal">%</span>
@@ -508,7 +531,8 @@
 
                 {#if data.isOwner}
                     <div
-                        class="flex items-center justify-end gap-4 text-sm font-bold {Math.abs(percentageTotal - 100) <= 0.001
+                        class="flex items-center justify-end gap-4 text-sm font-bold {Math.abs(percentageTotal - 100) <=
+                        0.001
                             ? 'text-success-500'
                             : 'text-error-500'}"
                     >
@@ -544,7 +568,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {#each data.summary.members as member (member.userId)}
+                    {#each data.summary.members as member (member.id)}
                         <tr>
                             <td>
                                 <div class="flex items-center gap-2">
@@ -586,7 +610,7 @@
                         <iconify-icon class="text-primary-500" icon="ion:arrow-forward"></iconify-icon>
                         <span>
                             {$t("finance.reimbursement-line", {
-                                values: { from: nameOf(reimbursement.fromUserId), to: nameOf(reimbursement.toUserId) }
+                                values: { from: nameOf(reimbursement.fromKey), to: nameOf(reimbursement.toKey) }
                             })}
                         </span>
                         <span class="font-bold">{formatAmount(reimbursement.amount)}</span>

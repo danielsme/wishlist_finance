@@ -5,13 +5,21 @@ import { requireLogin } from "$lib/server/auth";
 import { getActiveMembership } from "$lib/server/group-membership";
 import { getFormatter } from "$lib/server/i18n";
 import { getFinanceListCreateSchema } from "$lib/server/validations";
-import { createFinanceList, getGroupMembers, parseMemberPercentages, percentagesTotal, setFinanceImportUser } from "$lib/server/finance";
+import {
+    createFinanceList,
+    getGroupMembers,
+    getGroupWishlists,
+    parseNewFinanceMembers,
+    percentagesTotal,
+    setFinanceImportList
+} from "$lib/server/finance";
 import { resolve } from "$app/paths";
 
 export const load = (async () => {
     const user = requireLogin();
     const activeMembership = await getActiveMembership(user);
     const members = await getGroupMembers(activeMembership.groupId);
+    const wishlists = await getGroupWishlists(activeMembership.groupId);
 
     return {
         currentUser: {
@@ -21,6 +29,7 @@ export const load = (async () => {
             picture: user.picture ?? null
         },
         members,
+        wishlists,
         defaultCurrency: "EUR"
     };
 }) satisfies PageServerLoad;
@@ -44,33 +53,53 @@ export const actions: Actions = {
             });
         }
 
-        const members = parseMemberPercentages(form);
-        if (!members.some((member) => member.userId === user.id)) {
-            members.push({ userId: user.id, percentage: 0 });
+        const validUserIds = new Set((await getGroupMembers(activeMembership.groupId)).map((member) => member.id));
+        const wishlists = await getGroupWishlists(activeMembership.groupId);
+        const wishlistsById = new Map(wishlists.map((wishlist) => [wishlist.id, wishlist]));
+
+        const selections = parseNewFinanceMembers(form);
+        if (!selections.some((selection) => selection.type === "user" && selection.value === user.id)) {
+            selections.push({ key: user.id, type: "user", value: user.id, percentage: 0 });
         }
-        if (members.length === 0) {
+        if (selections.length === 0) {
             return fail(400, { success: false, error: $t("finance.select-at-least-one-member") });
         }
-        if (Math.abs(percentagesTotal(members) - 100) > 0.001) {
+        if (Math.abs(percentagesTotal(selections) - 100) > 0.001) {
             return fail(400, { success: false, error: $t("errors.finance-percentages-must-total-100") });
         }
 
-        const groupMembers = await getGroupMembers(activeMembership.groupId);
-        const validIds = new Set(groupMembers.map((member) => member.id));
-        if (members.some((member) => !validIds.has(member.userId))) {
+        const members: { userId: string | null; name: string | null; percentage: number }[] = [];
+        for (const selection of selections) {
+            if (selection.type === "user") {
+                if (!validUserIds.has(selection.value)) {
+                    return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
+                }
+                members.push({ userId: selection.value, name: null, percentage: selection.percentage });
+            } else if (selection.type === "list") {
+                const wishlist = wishlistsById.get(selection.value);
+                if (!wishlist) {
+                    return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
+                }
+                members.push({ userId: null, name: wishlist.name, percentage: selection.percentage });
+            } else {
+                const name = selection.value.trim();
+                if (name === "") {
+                    return fail(400, { success: false, error: $t("errors.finance-member-name-required") });
+                }
+                members.push({ userId: null, name, percentage: selection.percentage });
+            }
+        }
+
+        const rawImportListId = form.get("importListId");
+        const importListId =
+            typeof rawImportListId === "string" && rawImportListId.trim() !== "" ? rawImportListId.trim() : null;
+        if (importListId && !wishlistsById.has(importListId)) {
             return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
         }
 
-        const rawImportUserId = form.get("importUserId");
-        const importUserId =
-            typeof rawImportUserId === "string" && rawImportUserId.trim() !== "" ? rawImportUserId.trim() : null;
-        if (importUserId && !validIds.has(importUserId)) {
-            return fail(400, { success: false, error: $t("errors.user-not-in-group") });
-        }
-
         const list = await createFinanceList(user.id, activeMembership.groupId, parsed.data, members);
-        if (importUserId) {
-            await setFinanceImportUser(list.id, importUserId);
+        if (importListId) {
+            await setFinanceImportList(list.id, importListId);
         }
         return redirect(302, resolve("/finance/[id]", { id: list.id }));
     }
