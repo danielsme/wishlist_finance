@@ -1,13 +1,18 @@
 <script lang="ts">
-    import type { User } from "$lib/generated/prisma/client";
     import BaseChip from "./BaseChip.svelte";
     import { defaultLang, getFormatter, getLocale } from "$lib/i18n";
     import type { ClassValue } from "svelte/elements";
 
-    type PartialUser = Pick<User, "id" | "name">;
+    interface FilterItem {
+        id: string;
+        name: string;
+    }
 
     interface Props {
-        users: PartialUser[];
+        items: FilterItem[];
+        searchParam?: string;
+        label?: string;
+        prefix?: string;
         class?: ClassValue;
     }
 
@@ -15,26 +20,26 @@
     const t = getFormatter();
     const locale = getLocale();
 
-    const users = $state(props.users);
+    const items = $state(props.items);
 
-    const label = $t("wishes.filter");
-    const prefix = "ion:people";
-    const searchParam = "users";
+    const label = $derived(props.label ?? $t("wishes.filter"));
+    const prefix = $derived(props.prefix ?? "ion:people");
+    const searchParam = $derived(props.searchParam ?? "users");
     const defaultOption: Option = {
         value: "",
         displayValue: $t("general.all")
     };
-    const options: Option[] = [defaultOption, ...getUniqueUsers(users)];
+    const options: Option[] = [defaultOption, ...getUniqueItems(items)];
 
-    function getUniqueUsers(users: PartialUser[]) {
-        const uniqueIds = new Set();
-        return users
-            .filter((u) => {
-                const unique = !uniqueIds.has(u.id);
-                if (unique) uniqueIds.add(u.id);
+    function getUniqueItems(items: FilterItem[]) {
+        const uniqueIds = new Set<string>();
+        return items
+            .filter((item) => {
+                const unique = !uniqueIds.has(item.id);
+                if (unique) uniqueIds.add(item.id);
                 return unique;
             })
-            .map((user) => ({ value: user.id, displayValue: user.name }) as Option)
+            .map((item) => ({ value: item.id, displayValue: item.name }) as Option)
             .toSorted((a, b) => a.displayValue.localeCompare(b.displayValue, locale || defaultLang.code));
     }
 </script>

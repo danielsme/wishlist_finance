@@ -14,7 +14,7 @@
     let { data }: PageProps = $props();
 
     const t = getFormatter();
-    const users = $state(data.users);
+    const listOptions = $state(data.lists);
 
     const hasNewItems = async (list: ListData) => {
         if (!list.items || list.items.length === 0) return false;
@@ -26,7 +26,7 @@
 </script>
 
 <div class="flex flex-wrap-reverse items-start justify-between gap-2 pb-2 print:hidden">
-    <ListFilterChip {users} />
+    <ListFilterChip items={listOptions} label={$t("wishes.lists")} prefix="ion:list" searchParam="lists" />
     <button
         class="preset-tonal-secondary inset-ring-secondary-500 btn btn-xs h-fit items-center inset-ring"
         onclick={() => goto(resolve("/lists/create"))}

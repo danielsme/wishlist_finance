@@ -54,7 +54,7 @@
 <!-- View mode toggle -->
 <div class="flex flex-wrap items-end justify-between gap-2 pb-4 print:hidden">
     <div class="flex items-end gap-2">
-        <ListFilterChip {users} />
+        <ListFilterChip items={users} />
         <ClaimsGroupBy bind:groupBy />
     </div>
     <ListViewModeChip {isTileView} />

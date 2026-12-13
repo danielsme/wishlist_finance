@@ -27,17 +27,11 @@ export const load = (async ({ url }) => {
         return {
             myLists: [],
             otherLists: [],
-            users: [
-                {
-                    id: user.id,
-                    name: user.name,
-                    picture: user.picture || null
-                }
-            ]
+            lists: []
         };
     }
 
-    const userIdFilter = decodeMultiValueFilter(url.searchParams.get("users"));
+    const listIdFilter = decodeMultiValueFilter(url.searchParams.get("lists"));
 
     const userListsQuery = client.list.findMany({
         where: {
@@ -199,24 +193,14 @@ export const load = (async ({ url }) => {
 
     const [myLists, otherLists] = await Promise.all([userListsQuery, otherListsQuery]);
 
-    const users = [
-        {
-            id: user.id,
-            name: user.name,
-            picture: user.picture || null
-        },
-        ...new Set(
-            otherLists.map((list) => ({
-                id: list.owner.id,
-                name: list.owner.name,
-                picture: list.owner.picture || null
-            }))
-        )
+    const lists = [
+        ...myLists.map((list) => ({ id: list.id, name: list.name || list.owner.name })),
+        ...otherLists.map((list) => ({ id: list.id, name: list.name || list.owner.name }))
     ];
 
     return {
         myLists: myLists
-            .filter((list) => userIdFilter.length === 0 || userIdFilter.includes(list.owner.id))
+            .filter((list) => listIdFilter.length === 0 || listIdFilter.includes(list.id))
             .map((list) => {
                 return {
                     id: list.id,
@@ -242,7 +226,7 @@ export const load = (async ({ url }) => {
                 };
             }),
         otherLists: otherLists
-            .filter((list) => userIdFilter.length === 0 || userIdFilter.includes(list.owner.id))
+            .filter((list) => listIdFilter.length === 0 || listIdFilter.includes(list.id))
             .map((list) => {
                 const claimedCount = list.items
                     .filter((it) => it.approved)
@@ -281,6 +265,6 @@ export const load = (async ({ url }) => {
                     suggestedItems
                 };
             }),
-        users
+        lists
     };
 }) satisfies PageServerLoad;
