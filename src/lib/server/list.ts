@@ -254,7 +254,7 @@ export const getItems = async (listId: string, options: GetItemsOptions) => {
 /**
  * Returns the ids of the items that have been hidden from the given user.
  */
-const getHiddenItemIds = async (loggedInUserId: string | null) => {
+export const getHiddenItemIds = async (loggedInUserId: string | null) => {
     if (!loggedInUserId) {
         return new Set<number>();
     }

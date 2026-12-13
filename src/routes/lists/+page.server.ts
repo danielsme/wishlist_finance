@@ -5,6 +5,7 @@ import { getActiveMembership } from "$lib/server/group-membership";
 import { getConfig } from "$lib/server/config";
 import { decodeMultiValueFilter } from "$lib/server/sort-filter-util";
 import { requireLogin } from "$lib/server/auth";
+import { getHiddenItemIds } from "$lib/server/list";
 
 export const load = (async ({ url }) => {
     const user = requireLogin();
@@ -73,6 +74,7 @@ export const load = (async ({ url }) => {
                     item: {
                         select: {
                             id: true,
+                            createdById: true,
                             name: true,
                             imageUrl: true,
                             mostWanted: true,
@@ -165,6 +167,7 @@ export const load = (async ({ url }) => {
                     item: {
                         select: {
                             id: true,
+                            createdById: true,
                             name: true,
                             imageUrl: true,
                             mostWanted: true,
@@ -193,6 +196,12 @@ export const load = (async ({ url }) => {
 
     const [myLists, otherLists] = await Promise.all([userListsQuery, otherListsQuery]);
 
+    // Items hidden from the logged in user by their creator must not show up anywhere, the creator
+    // keeps seeing their own items.
+    const hiddenItemIds = await getHiddenItemIds(user.id);
+    const isVisible = (item: { id: number; createdById: string }) =>
+        item.createdById === user.id || !hiddenItemIds.has(item.id);
+
     const lists = [
         ...myLists.map((list) => ({ id: list.id, name: list.name || list.owner.name })),
         ...otherLists.map((list) => ({ id: list.id, name: list.name || list.owner.name }))
@@ -202,6 +211,7 @@ export const load = (async ({ url }) => {
         myLists: myLists
             .filter((list) => listIdFilter.length === 0 || listIdFilter.includes(list.id))
             .map((list) => {
+                const visibleItems = list.items.filter(({ item }) => isVisible(item));
                 return {
                     id: list.id,
                     name: list.name,
@@ -211,9 +221,9 @@ export const load = (async ({ url }) => {
                     owner: list.owner,
                     managers: list.managers.map(({ user }) => user),
                     claimedCount: undefined,
-                    itemCount: list.items.reduce((accum, { item }) => accum + (item.quantity || 1), 0),
+                    itemCount: visibleItems.reduce((accum, { item }) => accum + (item.quantity || 1), 0),
                     unapprovedCount: list._count.items,
-                    items: list.items.map(({ item }) => ({
+                    items: visibleItems.map(({ item }) => ({
                         id: item.id,
                         name: item.name,
                         imageUrl: item.imageUrl,
@@ -228,14 +238,15 @@ export const load = (async ({ url }) => {
         otherLists: otherLists
             .filter((list) => listIdFilter.length === 0 || listIdFilter.includes(list.id))
             .map((list) => {
-                const claimedCount = list.items
+                const visibleItems = list.items.filter(({ item }) => isVisible(item));
+                const claimedCount = visibleItems
                     .filter((it) => it.approved)
                     .reduce((accum, { item }) => {
                         if (item.quantity === null) return accum;
                         const itemClaimed = item.claims.reduce((a, { quantity }) => a + quantity, 0);
                         return accum + Math.min(itemClaimed, item.quantity);
                     }, 0);
-                const itemCount = list.items
+                const itemCount = visibleItems
                     .filter((it) => it.approved)
                     .reduce((accum, { item }) => accum + (item.quantity || 1), 0);
                 const ownerAndManagerIds = new Set([list.owner.id, ...list.managers.map(({ user }) => user.id)]);
@@ -249,8 +260,10 @@ export const load = (async ({ url }) => {
                     claimed: li.item.claims.length > 0,
                     purchased: li.item.claims.some((claim) => claim.purchased)
                 });
-                const items = list.items.filter((li) => ownerAndManagerIds.has(li.addedById)).map(toTableItem);
-                const suggestedItems = list.items.filter((li) => !ownerAndManagerIds.has(li.addedById)).map(toTableItem);
+                const items = visibleItems.filter((li) => ownerAndManagerIds.has(li.addedById)).map(toTableItem);
+                const suggestedItems = visibleItems
+                    .filter((li) => !ownerAndManagerIds.has(li.addedById))
+                    .map(toTableItem);
                 return {
                     id: list.id,
                     name: list.name,
