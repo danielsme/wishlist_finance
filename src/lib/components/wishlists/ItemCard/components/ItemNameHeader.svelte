@@ -4,7 +4,7 @@
     const { id, item }: Pick<InternalItemCardProps, "id" | "item"> = $props();
 </script>
 
-<header class="card-header line-clamp-1 flex w-full px-4 pt-4 text-lg font-bold md:text-xl print:line-clamp-none">
+<header class="card-header line-clamp-1 flex w-full px-2 pt-2 text-sm font-bold md:text-base print:line-clamp-none">
     {#if item.url}
         <a
             id={`${id}-name`}

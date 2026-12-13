@@ -316,8 +316,8 @@
         <h2 class="h2">{$t("wishes.approvals")}</h2>
         <div
             class={isTileView
-                ? "grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-                : "flex flex-col space-y-4"}
+                ? "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+                : "flex flex-col space-y-3"}
             data-testid="approvals-container"
         >
             {#each approvals as item (item.id)}
@@ -351,8 +351,8 @@
     <!-- items -->
     <div
         class={isTileView
-            ? "grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-            : "flex flex-col space-y-4"}
+            ? "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+            : "flex flex-col space-y-3"}
         data-testid="items-container"
         onconsider={handleDnd}
         onfinalize={handleDnd}

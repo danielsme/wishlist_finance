@@ -11,10 +11,10 @@
 
 <ItemNameHeader {...props} />
 
-<div class="flex flex-row gap-x-4 p-4 print:pt-1">
-    <ItemImage class="aspect-square h-24 w-24 rounded object-contain md:h-40 md:w-40" {...props} shrinkBadge>
+<div class="flex flex-row gap-x-2 px-2 pt-1 pb-2 text-sm print:pt-1">
+    <ItemImage class="aspect-square size-16 rounded object-contain md:size-24" {...props} shrinkBadge>
         {#snippet defaultImage(t: MessageFormatter)}
-            {@render _defaultImage(t, "aspect-square size-24 rounded md:size-40")}
+            {@render _defaultImage(t, "aspect-square size-16 rounded md:size-24")}
         {/snippet}
     </ItemImage>
 

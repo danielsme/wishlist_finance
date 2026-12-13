@@ -26,6 +26,11 @@ model User {
     lists               List[]
     preferredLanguage   String?
     managedLists        ListManager[]
+    ownedFinanceLists   FinanceList[]         @relation("FinanceListOwner")
+    importFinanceLists  FinanceList[]         @relation("FinanceImportUser")
+    financeMemberships  FinanceMember[]
+    financeItemsPaid    FinanceItem[]         @relation("FinanceItemPayer")
+    financeItemsAdded   FinanceItem[]         @relation("FinanceItemCreator")
 
     @@map("user")
 }
@@ -63,6 +68,7 @@ model Group {
     name                String                @unique
     UserGroupMembership UserGroupMembership[]
     lists               List[]
+    financeLists        FinanceList[]
 
     @@map("group")
 }
@@ -220,4 +226,63 @@ model Patch {
     executed_at DateTime @default(now())
 
     @@map("patch")
+}
+
+model FinanceList {
+    id        String          @id @unique @default(cuid())
+    name      String
+    owner     User            @relation("FinanceListOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+    ownerId   String
+    group     Group           @relation(fields: [groupId], references: [id], onDelete: Cascade)
+    groupId   String
+    currency  String          @default("EUR")
+    importUser   User?         @relation("FinanceImportUser", fields: [importUserId], references: [id], onDelete: SetNull)
+    importUserId String?
+    createdAt DateTime        @default(now())
+    members   FinanceMember[]
+    items     FinanceItem[]
+
+    @@index([ownerId])
+    @@index([groupId])
+    @@index([importUserId])
+    @@map("finance_list")
+}
+
+model FinanceMember {
+    id         String      @id @unique @default(uuid())
+    list       FinanceList @relation(fields: [listId], references: [id], onDelete: Cascade)
+    listId     String
+    user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+    userId     String
+    percentage Float       @default(0)
+
+    @@unique([listId, userId])
+    @@index([listId])
+    @@index([userId])
+    @@map("finance_member")
+}
+
+model FinanceItem {
+    id               String      @id @unique @default(uuid())
+    list             FinanceList @relation(fields: [listId], references: [id], onDelete: Cascade)
+    listId           String
+    name             String
+    price            Int         @default(0)
+    originalPrice    Int?
+    originalCurrency String?
+    url              String?
+    itemId           Int?
+    claimId          String?
+    quantity         Int         @default(1)
+    paidBy           User        @relation("FinanceItemPayer", fields: [paidById], references: [id], onDelete: Cascade)
+    paidById         String
+    addedBy          User        @relation("FinanceItemCreator", fields: [addedById], references: [id], onDelete: Cascade)
+    addedById        String
+    excluded         Boolean     @default(false)
+    createdAt        DateTime    @default(now())
+
+    @@unique([listId, claimId])
+    @@index([listId])
+    @@index([paidById])
+    @@map("finance_item")
 }

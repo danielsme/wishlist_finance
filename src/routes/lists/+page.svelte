@@ -25,7 +25,7 @@
     };
 </script>
 
-<div class="flex flex-wrap-reverse items-start justify-between gap-2 pb-4 print:hidden">
+<div class="flex flex-wrap-reverse items-start justify-between gap-2 pb-2 print:hidden">
     <ListFilterChip {users} />
     <button
         class="preset-tonal-secondary inset-ring-secondary-500 btn btn-xs h-fit items-center inset-ring"
@@ -42,16 +42,16 @@
         <p class="text-2xl">{$t("wishes.no-lists-yet")}</p>
     </div>
 {:else}
-    <div class="flex flex-col space-y-4" data-testid="list-container" in:fade>
+    <div class="flex flex-col space-y-6" data-testid="list-container" in:fade>
         {#each data.myLists as list (list.id)}
-            <ListCard hideCount {list} />
+            <ListCard hideCount {list} compact />
         {/each}
 
         {#each data.otherLists as list (list.id)}
             {#await hasNewItems(list)}
-                <ListCard {list} />
+                <ListCard {list} compact />
             {:then hasNewItems}
-                <ListCard {hasNewItems} {list} />
+                <ListCard {hasNewItems} {list} compact />
             {/await}
         {/each}
     </div>

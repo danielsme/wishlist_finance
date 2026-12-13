@@ -186,3 +186,17 @@ export const createPublicUserSchema = z.object({
     username: z.email().optional(),
     name: z.string().min(1).optional()
 });
+
+export const getFinanceListCreateSchema = async () => {
+    const $t = await getFormatter();
+    return z.object({
+        name: z.string().trim().min(1, $t("errors.name-must-not-be-blank")).max(120),
+        currency: z.string().trim().length(3)
+    });
+};
+
+export const financeItemCreateSchema = z.object({
+    name: z.string().trim().min(1),
+    price: z.coerce.number().min(0),
+    paidById: z.string().min(1)
+});

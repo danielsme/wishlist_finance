@@ -9,11 +9,11 @@
 </script>
 
 <div class="flex h-full flex-col">
-    <!-- Image extends to card edges -->
-    <div class="relative h-48 w-full overflow-hidden">
-        <ItemImage class="h-full w-full rounded-t-[calc(var(--radius-container)-1px)] object-cover" item={props.item}>
+    <!-- Square image, centered and not cropped -->
+    <div class="flex justify-center pt-2">
+        <ItemImage class="aspect-square w-full max-w-32 rounded object-contain" item={props.item}>
             {#snippet defaultImage(t)}
-                {@render _defaultImage(t, "rounded-t-[calc(var(--radius-container)-1px)] h-full w-full")}
+                {@render _defaultImage(t, "aspect-square w-full max-w-32 rounded")}
             {/snippet}
         </ItemImage>
     </div>
@@ -22,7 +22,7 @@
     <ItemNameHeader {...props} />
 
     <!-- Content area with consistent padding -->
-    <div class="flex flex-1 flex-col space-y-1 p-4">
+    <div class="flex flex-1 flex-col space-y-0.5 px-2 pt-1 pb-2 text-sm">
         <ItemAttributes {...props} />
     </div>
 

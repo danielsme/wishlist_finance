@@ -96,7 +96,7 @@ export const initLang = async (locale: string) => {
     supportedLangs.forEach((lang) => register(lang.code, lang.loader));
 
     await init({
-        fallbackLocale: dev ? "dev" : defaultLang.code,
+        fallbackLocale: defaultLang.code,
         initialLocale: locale
     });
 };

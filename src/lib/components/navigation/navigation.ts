@@ -15,5 +15,10 @@ export const navItems = [
         labelKey: "app.my-claims",
         href: () => resolve("/claims"),
         icon: "ion:albums"
+    },
+    {
+        labelKey: "finance.title",
+        href: () => resolve("/finance"),
+        icon: "ion:wallet"
     }
 ] satisfies NavItem[];

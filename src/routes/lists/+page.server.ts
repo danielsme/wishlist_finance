@@ -61,12 +61,43 @@ export const load = (async ({ url }) => {
                     picture: true
                 }
             },
+            managers: {
+                select: {
+                    user: {
+                        select: {
+                            id: true,
+                            name: true,
+                            username: true,
+                            picture: true
+                        }
+                    }
+                }
+            },
             items: {
                 select: {
-                    id: true,
+                    approved: true,
                     item: {
                         select: {
-                            quantity: true
+                            id: true,
+                            name: true,
+                            imageUrl: true,
+                            mostWanted: true,
+                            price: true,
+                            quantity: true,
+                            itemPrice: {
+                                select: {
+                                    id: true,
+                                    value: true,
+                                    currency: true
+                                }
+                            },
+                            claims: {
+                                select: {
+                                    id: true,
+                                    purchased: true,
+                                    quantity: true
+                                }
+                            }
                         }
                     }
                 },
@@ -120,17 +151,42 @@ export const load = (async ({ url }) => {
                     picture: true
                 }
             },
+            managers: {
+                select: {
+                    user: {
+                        select: {
+                            id: true,
+                            name: true,
+                            username: true,
+                            picture: true
+                        }
+                    }
+                }
+            },
             items: {
                 select: {
                     id: true,
                     approved: true,
+                    addedById: true,
                     item: {
                         select: {
                             id: true,
+                            name: true,
+                            imageUrl: true,
+                            mostWanted: true,
+                            price: true,
                             quantity: true,
+                            itemPrice: {
+                                select: {
+                                    id: true,
+                                    value: true,
+                                    currency: true
+                                }
+                            },
                             claims: {
                                 select: {
                                     id: true,
+                                    purchased: true,
                                     quantity: true
                                 }
                             }
@@ -169,9 +225,20 @@ export const load = (async ({ url }) => {
                     iconColor: list.iconColor,
                     hideOwner: list.hideOwner,
                     owner: list.owner,
+                    managers: list.managers.map(({ user }) => user),
                     claimedCount: undefined,
                     itemCount: list.items.reduce((accum, { item }) => accum + (item.quantity || 1), 0),
-                    unapprovedCount: list._count.items
+                    unapprovedCount: list._count.items,
+                    items: list.items.map(({ item }) => ({
+                        id: item.id,
+                        name: item.name,
+                        imageUrl: item.imageUrl,
+                        mostWanted: item.mostWanted,
+                        price: item.price,
+                        itemPrice: item.itemPrice,
+                        claimed: item.claims.length > 0,
+                        purchased: item.claims.some((claim) => claim.purchased)
+                    }))
                 };
             }),
         otherLists: otherLists
@@ -187,7 +254,19 @@ export const load = (async ({ url }) => {
                 const itemCount = list.items
                     .filter((it) => it.approved)
                     .reduce((accum, { item }) => accum + (item.quantity || 1), 0);
-                const items = list.items.map((it) => ({ id: it.item.id }));
+                const ownerAndManagerIds = new Set([list.owner.id, ...list.managers.map(({ user }) => user.id)]);
+                const toTableItem = (li: { item: (typeof list.items)[number]["item"] }) => ({
+                    id: li.item.id,
+                    name: li.item.name,
+                    imageUrl: li.item.imageUrl,
+                    mostWanted: li.item.mostWanted,
+                    price: li.item.price,
+                    itemPrice: li.item.itemPrice,
+                    claimed: li.item.claims.length > 0,
+                    purchased: li.item.claims.some((claim) => claim.purchased)
+                });
+                const items = list.items.filter((li) => ownerAndManagerIds.has(li.addedById)).map(toTableItem);
+                const suggestedItems = list.items.filter((li) => !ownerAndManagerIds.has(li.addedById)).map(toTableItem);
                 return {
                     id: list.id,
                     name: list.name,
@@ -195,9 +274,11 @@ export const load = (async ({ url }) => {
                     iconColor: list.iconColor,
                     hideOwner: list.hideOwner,
                     owner: list.owner,
+                    managers: list.managers.map(({ user }) => user),
                     claimedCount,
                     itemCount,
-                    items
+                    items,
+                    suggestedItems
                 };
             }),
         users

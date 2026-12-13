@@ -17,8 +17,8 @@
 <footer
     class={[
         "flex items-center gap-2 print:hidden",
-        props.noPadding ? "px-0" : "px-4",
-        props.reorderActions ? "justify-center pb-0" : "justify-between pb-4",
+        props.noPadding ? "px-0" : "px-2",
+        props.reorderActions ? "justify-center pb-0" : "justify-between pb-2",
         isClaimButtonVisible && "flex-wrap"
     ]}
 >
