@@ -181,15 +181,22 @@ export const importFinanceItemsFromClaims = async (listId: string) => {
     }
 
     // Deduplicate by product + payer so re-opening the page never duplicates an imported expense
-    // and hands the user's manual quantity/price edits.
+    // and hands the user's manual quantity/price edits. The database also enforces a unique
+    // (listId, claimId) constraint, so an already imported claim must be skipped as well: editing the
+    // payer of an imported expense changes its (itemId, paidById) key while keeping the claimId,
+    // which would otherwise make the import reinsert the same claim and crash the page.
     const existing = await client.financeItem.findMany({
         where: { listId, claimId: { not: null } },
-        select: { itemId: true, paidById: true }
+        select: { itemId: true, paidById: true, claimId: true }
     });
     const existingKeys = new Set(existing.map((item) => `${item.itemId}:${item.paidById}`));
+    const existingClaimIds = new Set(
+        existing.map((item) => item.claimId).filter((claimId): claimId is string => claimId !== null)
+    );
 
     const toCreate = [...expenses.values()].filter(
-        (expense) => !existingKeys.has(`${expense.itemId}:${expense.paidById}`)
+        (expense) =>
+            !existingKeys.has(`${expense.itemId}:${expense.paidById}`) && !existingClaimIds.has(expense.claimId)
     );
     if (toCreate.length === 0) return;
 
