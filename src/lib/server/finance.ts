@@ -83,8 +83,7 @@ export interface GroupWishlistView {
  * user id, while non-registered people are keyed by their name so the same person aggregates even if
  * they appear in several lists.
  */
-export const financePersonKey = (userId: string | null, name: string) =>
-    userId ? `user:${userId}` : `person:${name}`;
+export const financePersonKey = (userId: string | null, name: string) => (userId ? `user:${userId}` : `person:${name}`);
 
 /**
  * Returns the members of a group, sorted by name. Used to pick the participants of a finance list.
@@ -350,9 +349,7 @@ const allocateShares = (total: number, percentages: number[]): number[] => {
 /**
  * Greedy debt simplification: matches the largest debtor with the largest creditor.
  */
-export const computeReimbursements = (
-    members: { key: string; balance: number }[]
-): FinanceReimbursement[] => {
+export const computeReimbursements = (members: { key: string; balance: number }[]): FinanceReimbursement[] => {
     const creditors = members
         .filter((m) => m.balance > 0)
         .map((m) => ({ key: m.key, amount: m.balance }))
@@ -376,6 +373,51 @@ export const computeReimbursements = (
         if (debtors[j].amount <= 0) j++;
     }
     return reimbursements;
+};
+
+/**
+ * Settles several finance lists at once while keeping every payment inside the list it originates
+ * from: each list is settled independently and the resulting debtor→creditor payments are
+ * accumulated pairwise (cancelling opposite directions). Netted balances across lists are NOT used
+ * because they can pair two people who never shared a list, producing a line where a user is not
+ * part of that gift.
+ */
+export const computeCumulativeReimbursements = (
+    lists: { members: { key: string; balance: number }[] }[]
+): FinanceReimbursement[] => {
+    const pairKey = (fromKey: string, toKey: string) => `${fromKey}\u0000${toKey}`;
+    const pairs = new Map<string, FinanceReimbursement>();
+
+    for (const list of lists) {
+        for (const reimbursement of computeReimbursements(list.members)) {
+            const key = pairKey(reimbursement.fromKey, reimbursement.toKey);
+            const existing = pairs.get(key);
+            if (existing) {
+                existing.amount += reimbursement.amount;
+            } else {
+                pairs.set(key, { ...reimbursement });
+            }
+        }
+    }
+
+    // Cancel pairs pointing in both directions so a person never shows up as both payer and payee.
+    const settled: FinanceReimbursement[] = [];
+    const handled = new Set<string>();
+    for (const [key, reimbursement] of pairs) {
+        if (handled.has(key)) continue;
+        const reverseKey = pairKey(reimbursement.toKey, reimbursement.fromKey);
+        handled.add(key);
+        handled.add(reverseKey);
+        const reverse = pairs.get(reverseKey);
+        const net = reimbursement.amount - (reverse?.amount ?? 0);
+        if (net > 0) {
+            settled.push({ fromKey: reimbursement.fromKey, toKey: reimbursement.toKey, amount: net });
+        } else if (net < 0) {
+            settled.push({ fromKey: reimbursement.toKey, toKey: reimbursement.fromKey, amount: -net });
+        }
+    }
+
+    return settled.toSorted((a, b) => b.amount - a.amount);
 };
 
 export const computeFinanceSummary = (
@@ -420,7 +462,9 @@ export const computeFinanceSummary = (
         total,
         percentageTotal: members.reduce((accum, m) => accum + m.percentage, 0),
         members: memberViews,
-        reimbursements: computeReimbursements(memberViews.map((member) => ({ key: member.id, balance: member.balance })))
+        reimbursements: computeReimbursements(
+            memberViews.map((member) => ({ key: member.id, balance: member.balance }))
+        )
     };
 };
 
