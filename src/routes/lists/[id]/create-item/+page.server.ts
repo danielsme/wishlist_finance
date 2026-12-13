@@ -8,6 +8,7 @@ import { itemEmitter } from "$lib/server/events/emitters";
 import { getMinorUnits } from "$lib/price-formatter";
 import { getFormatter, getLocale } from "$lib/server/i18n";
 import { getAvailableLists, getById, getNextDisplayOrderForLists } from "$lib/server/list";
+import { getGroupMembers } from "$lib/server/finance";
 import { ItemEvent } from "$lib/events";
 import { getItemInclusions } from "$lib/server/items";
 import { requireLogin } from "$lib/server/auth";
@@ -40,11 +41,15 @@ export const load: PageServerLoad = async ({ params }) => {
 
     const lists = await getAvailableLists(list.owner.id, user.id);
 
+    // People the item can be hidden from: the members of the list's group.
+    const users = (await getGroupMembers(list.groupId)).filter((member) => member.id !== user.id);
+
     const isOwnerOrManager =
         list.owner.id === user.id || list.managers.find(({ userId }) => userId === user.id) !== undefined;
     return {
         user,
         lists,
+        users,
         list: {
             id: list.id,
             owner: {
@@ -79,7 +84,19 @@ export const actions: Actions = {
             z.treeifyError(form.error);
             return fail(400, { errors: z.flattenError(form.error).fieldErrors });
         }
-        const { url, imageUrl, image, name, price, currency, quantity, note, lists: listIds, mostWanted } = form.data;
+        const {
+            url,
+            imageUrl,
+            image,
+            name,
+            price,
+            currency,
+            quantity,
+            note,
+            lists: listIds,
+            mostWanted,
+            hiddenFor
+        } = form.data;
 
         let newImageFile: string | undefined | null;
         if (image && isValidImage(image)) {
@@ -145,6 +162,9 @@ export const actions: Actions = {
                 mostWanted,
                 lists: {
                     create: listItems
+                },
+                hiddenFor: {
+                    create: [...new Set(hiddenFor)].filter((userId) => userId !== user.id).map((userId) => ({ userId }))
                 }
             },
             include: getItemInclusions()

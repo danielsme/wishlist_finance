@@ -25,20 +25,32 @@
         item: Partial<Item> & {
             itemPrice?: ItemPrice | null;
             lists?: ExistingListProps[];
+            hiddenFor?: string[];
         };
         lists?: {
             usersLists: ListProps[];
             managedLists: ListProps[];
         };
+        users?: Pick<User, "id" | "name">[];
         currentList?: string;
         buttonText: string;
         saving: boolean;
     }
 
-    let { userId, item = $bindable(), buttonText, lists: otherLists, currentList, saving = false }: Props = $props();
+    let {
+        userId,
+        item = $bindable(),
+        buttonText,
+        lists: otherLists,
+        users = [],
+        currentList,
+        saving = false
+    }: Props = $props();
     const t = getFormatter();
 
     let productData = $state(item);
+    // svelte-ignore state_referenced_locally
+    let hiddenFor = $state<string[]>(item.hiddenFor ?? []);
     let form = $derived(page.form);
     let url = $derived(page.url);
     let fetching = $state(false);
@@ -49,6 +61,10 @@
     let quantity = $state(item.quantity || 1);
     let unlimited = $state(item.quantity === null);
     let submitSrc = $state("submit");
+
+    // Only whoever created the item can decide who it is hidden from. While creating a new item the
+    // current user is the creator.
+    const canHideFromUsers = $derived(!item.createdById || item.createdById === userId);
 
     const listsHavingItem = $derived.by(() => {
         return productData.lists
@@ -388,6 +404,28 @@
             <p class="text-invalid">{form.errors.lists[0]}</p>
         {/if}
     </fieldset>
+
+    {#if canHideFromUsers && users.length > 0}
+        <fieldset class="col-span-full flex flex-col space-y-2 md:col-span-5" aria-labelledby="hidden-for-label">
+            <legend id="hidden-for-label">{$t("wishes.hide-from")}</legend>
+            <span class="subtext">{$t("wishes.hide-from-description")}</span>
+            <div class="border-surface-500 rounded-container flex h-36 flex-col space-y-2 overflow-auto border p-2">
+                {#each users as user (user.id)}
+                    <label class="flex items-center gap-x-2" for={`hide-from-${user.id}`}>
+                        <input
+                            id={`hide-from-${user.id}`}
+                            name="hiddenFor"
+                            class="checkbox"
+                            type="checkbox"
+                            value={user.id}
+                            bind:group={hiddenFor}
+                        />
+                        <span>{user.name}</span>
+                    </label>
+                {/each}
+            </div>
+        </fieldset>
+    {/if}
 
     <span class="col-span-full text-sm">*{$t("general.required-field")}</span>
 

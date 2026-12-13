@@ -182,6 +182,8 @@
         "added-by-others": "Aggiunti da altri",
         "claimed": "Reclamato",
         "claimed-or-purchased": "Reclamato / Acquistato",
+        "hide-from": "Nascondi a",
+        "hide-from-description": "Scegli le persone che non devono vedere questo oggetto. Solo tu (chi lo ha creato) continuerai a vederlo.",
         "item-name": "Nome oggetto",
         "most-wanted": "Più desiderato",
         "price": "Prezzo",

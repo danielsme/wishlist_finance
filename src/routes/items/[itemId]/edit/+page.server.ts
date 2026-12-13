@@ -9,6 +9,7 @@ import { getFormatter, getLocale } from "$lib/server/i18n";
 import { ItemEvent } from "$lib/events";
 import { getItemInclusions } from "$lib/server/items";
 import { getAvailableLists, getNextDisplayOrderForLists } from "$lib/server/list";
+import { getGroupMembers } from "$lib/server/finance";
 import { requireLogin } from "$lib/server/auth";
 import { extractFormData, getItemUpdateSchema } from "$lib/server/validations";
 import z from "zod";
@@ -35,6 +36,11 @@ export const load: PageServerLoad = async ({ params }) => {
                     name: true
                 }
             },
+            hiddenFor: {
+                select: {
+                    userId: true
+                }
+            },
             lists: {
                 select: {
                     addedById: true,
@@ -42,6 +48,7 @@ export const load: PageServerLoad = async ({ params }) => {
                         select: {
                             id: true,
                             ownerId: true,
+                            groupId: true,
                             managers: {
                                 select: {
                                     userId: true
@@ -62,10 +69,20 @@ export const load: PageServerLoad = async ({ params }) => {
 
     const lists = await getAvailableLists(item.userId, user.id);
 
+    // People the item can be hidden from: the members of the groups the item's lists belong to.
+    const groupIds = [...new Set(item.lists.map(({ list }) => list.groupId))];
+    const groupMembers = await Promise.all(groupIds.map((groupId) => getGroupMembers(groupId)));
+    const users = [...new Map(groupMembers.flat().map((member) => [member.id, member])).values()]
+        .filter((member) => member.id !== user.id)
+        .toSorted((a, b) => a.name.localeCompare(b.name));
+
+    const isCreator = item.createdById === user.id;
+
     return {
         user,
         item: {
             ...item,
+            hiddenFor: isCreator ? item.hiddenFor.map(({ userId }) => userId) : [],
             lists: item.lists.map(({ list, addedById }) => ({
                 id: list.id,
                 canModify:
@@ -74,7 +91,8 @@ export const load: PageServerLoad = async ({ params }) => {
                     list.managers.find(({ userId }) => userId === user.id) !== undefined
             }))
         },
-        lists
+        lists,
+        users
     };
 };
 
@@ -89,7 +107,7 @@ export const actions: Actions = {
         if (!form.success) {
             return fail(400, { errors: z.flattenError(form.error).fieldErrors });
         }
-        const { url, imageUrl, image, name, price, currency, quantity, note, lists, mostWanted } = form.data;
+        const { url, imageUrl, image, name, price, currency, quantity, note, lists, mostWanted, hiddenFor } = form.data;
 
         const item = await client.item.findUniqueOrThrow({
             include: {
@@ -164,7 +182,18 @@ export const actions: Actions = {
                 itemPriceId,
                 quantity,
                 mostWanted,
-                lists: listsToUpdate
+                lists: listsToUpdate,
+                // Only the creator can choose who the item is hidden from
+                ...(item.createdById === user.id
+                    ? {
+                          hiddenFor: {
+                              deleteMany: {},
+                              create: [...new Set(hiddenFor)]
+                                  .filter((userId) => userId !== user.id)
+                                  .map((userId) => ({ userId }))
+                          }
+                      }
+                    : {})
             },
             include: getItemInclusions()
         });

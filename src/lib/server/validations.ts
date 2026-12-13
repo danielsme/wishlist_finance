@@ -147,6 +147,10 @@ export const getItemCreateSchema = async () => {
         image: z.instanceof(File).optional(),
         mostWanted: z.coerce.boolean().default(false),
         note: z.string().optional(),
+        hiddenFor: z
+            .union([z.string(), z.array(z.string())])
+            .optional()
+            .transform((v) => (v === undefined ? [] : typeof v === "string" ? [v] : v)),
         lists: z
             .union([z.string(), z.tuple([z.string()], z.string())], {
                 error: $t("errors.an-item-must-be-added-to-at-least-one-list")

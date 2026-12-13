@@ -533,6 +533,8 @@
         "hide-all-currencies": "hide all currencies...",
         "hide-claims": "Hide details",
         "hide-description": "Hide description",
+        "hide-from": "Hide from",
+        "hide-from-description": "Choose the people who should not see this item. Only you (the creator) keep seeing it.",
         "hide-owner": "Hide Owner",
         "image-url": "Image URL",
         "import-error-text": "Wishlist was unable to determine the product url from the given parameters. You can still manually copy the product url and add the item using the normal process.",

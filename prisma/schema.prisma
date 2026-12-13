@@ -16,6 +16,7 @@ model User {
     picture             String?
     items               Item[]                @relation("MyItems")
     createdItems        Item[]                @relation("CreatedItems")
+    hiddenItems         ItemHiddenFor[]
     addedItems          ListItem[]
     claimedItems        ItemClaim[]
     role                Role                  @relation(fields: [roleId], references: [id])
@@ -141,9 +142,23 @@ model Item {
     createdById String
     lists       ListItem[]
     claims      ItemClaim[]
+    hiddenFor   ItemHiddenFor[]
 
     @@index([userId])
     @@map("items")
+}
+
+model ItemHiddenFor {
+    id     String @id @unique @default(uuid())
+    item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+    itemId Int
+    user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+    userId String
+
+    @@unique([itemId, userId])
+    @@index([itemId])
+    @@index([userId])
+    @@map("item_hidden_for")
 }
 
 model ItemPrice {

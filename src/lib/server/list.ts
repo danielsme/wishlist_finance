@@ -231,8 +231,13 @@ export const getItems = async (listId: string, options: GetItemsOptions) => {
         include: getItemInclusions(list.id)
     });
 
+    // Items can be hidden from specific people by whoever created them. The creator keeps seeing
+    // their own items, everyone else does not.
+    const hiddenItemIds = await getHiddenItemIds(options.loggedInUserId);
+
     return items
         .filter((item) => item.lists.length > 0) // need to filter out items not on a list because prisma generates a stupid query
+        .filter((item) => !hiddenItemIds.has(item.id) || item.createdById === options.loggedInUserId)
         .map((i) => toItemOnListDTO(i, list.id))
         .filter(claimFilter(options.filter, options.loggedInUserId))
         .toSorted(
@@ -244,6 +249,20 @@ export const getItems = async (listId: string, options: GetItemsOptions) => {
                 isSelfClaimable: options.isSelfClaimable
             })
         );
+};
+
+/**
+ * Returns the ids of the items that have been hidden from the given user.
+ */
+const getHiddenItemIds = async (loggedInUserId: string | null) => {
+    if (!loggedInUserId) {
+        return new Set<number>();
+    }
+    const hidden = await client.itemHiddenFor.findMany({
+        where: { userId: loggedInUserId },
+        select: { itemId: true }
+    });
+    return new Set(hidden.map(({ itemId }) => itemId));
 };
 
 const availableListSelection: Prisma.ListFindManyArgs["select"] = {

@@ -46,6 +46,9 @@
                 }
             }
         });
+        document
+            .querySelectorAll<HTMLInputElement>('input[name="hiddenFor"]')
+            .forEach((field) => (field.checked = false));
     };
 </script>
 
@@ -90,6 +93,7 @@
         currentList={data.list.id}
         item={itemData}
         lists={data.lists}
+        users={data.users}
         {saving}
         userId={data.user.id}
     />
