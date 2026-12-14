@@ -48,6 +48,7 @@ export const load = (async ({ url }) => {
             icon: true,
             iconColor: true,
             hideOwner: true,
+            notForMe: true,
             owner: {
                 select: {
                     id: true,
@@ -91,6 +92,7 @@ export const load = (async ({ url }) => {
                             claims: {
                                 select: {
                                     id: true,
+                                    claimedById: true,
                                     purchased: true,
                                     quantity: true
                                 }
@@ -216,6 +218,10 @@ export const load = (async ({ url }) => {
                             !(config.suggestions.enable && config.suggestions.method === "surprise") ||
                             ownerAndManagerIds.has(addedById)
                     );
+                // Mirror the detail page's `showClaimForOwner`: the owner sees every claim when the
+                // config allows it or when the list was created for someone else (`notForMe`).
+                // Otherwise only their own claims are reflected, so the surprise is preserved.
+                const showClaimsToOwner = config.claims.showForOwner || list.notForMe;
                 return {
                     id: list.id,
                     name: list.name,
@@ -227,18 +233,21 @@ export const load = (async ({ url }) => {
                     claimedCount: undefined,
                     itemCount: visibleItems.reduce((accum, { item }) => accum + (item.quantity || 1), 0),
                     unapprovedCount: list._count.items,
-                    items: visibleItems.map(({ item }) => ({
-                        id: item.id,
-                        name: item.name,
-                        imageUrl: item.imageUrl,
-                        mostWanted: item.mostWanted,
-                        price: item.price,
-                        itemPrice: item.itemPrice,
-                        // The owner of the list must not see whether their own wishes have been
-                        // claimed or purchased, so the surprise is preserved for them.
-                        claimed: false,
-                        purchased: false
-                    }))
+                    items: visibleItems.map(({ item }) => {
+                        const claims = showClaimsToOwner
+                            ? item.claims
+                            : item.claims.filter((claim) => claim.claimedById === user.id);
+                        return {
+                            id: item.id,
+                            name: item.name,
+                            imageUrl: item.imageUrl,
+                            mostWanted: item.mostWanted,
+                            price: item.price,
+                            itemPrice: item.itemPrice,
+                            claimed: claims.length > 0,
+                            purchased: claims.some((claim) => claim.purchased)
+                        };
+                    })
                 };
             }),
         otherLists: otherLists
