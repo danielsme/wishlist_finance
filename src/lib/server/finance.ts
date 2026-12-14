@@ -679,9 +679,29 @@ export const getGiftTargets = async (groupId: string): Promise<GiftTargetView[]>
         .toSorted((a, b) => a.name.localeCompare(b.name));
 };
 
+const normalizePersonName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+
 /**
- * Creates a finance list for a gift target when none is linked yet. The list is named after the
- * recipient so it can be recognised at a glance in the finance table.
+ * True when the group already has a finance list named after the person (full or partial match, so
+ * "Elia" counts for "Isa-Elia"), meaning the recipient already owns a list for their gift.
+ */
+const hasListForPerson = async (groupId: string, personName: string): Promise<boolean> => {
+    const person = normalizePersonName(personName);
+    if (person.length < 3) return false;
+
+    const lists = await client.financeList.findMany({ where: { groupId }, select: { name: true } });
+
+    return lists.some((list) => {
+        const name = normalizePersonName(list.name);
+        if (name === person) return true;
+        return name.length >= 3 && (name.includes(person) || person.includes(name));
+    });
+};
+
+/**
+ * Creates a finance list for a gift target when none is linked yet and the recipient does not
+ * already have a list of their own. The list is named after the recipient so it can be recognised
+ * at a glance in the finance table.
  */
 export const ensureGiftTargetList = async (targetId: string, ownerId: string, groupId: string): Promise<void> => {
     const target = await client.giftTarget.findUnique({
@@ -691,6 +711,9 @@ export const ensureGiftTargetList = async (targetId: string, ownerId: string, gr
     if (!target || target.listId) return;
 
     const personName = target.user?.name ?? target.name ?? "Regalo";
+
+    // The recipient already has a list of their own, so no further list must be added to the table.
+    if (await hasListForPerson(groupId, personName)) return;
 
     const list = await client.financeList.create({
         data: {
