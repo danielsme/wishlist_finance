@@ -89,7 +89,7 @@
                             {isTileView}
                             {item}
                             requireClaimEmail
-                            showClaimForOwner={data.config.claims.showForOwner}
+                            showClaimForOwner
                             showClaimedName
                             showFor
                             user={data.user}

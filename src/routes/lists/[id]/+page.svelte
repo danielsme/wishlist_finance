@@ -324,6 +324,7 @@
                 <div in:receive={{ key: item.id }} out:send|local={{ key: item.id }} animate:flip={{ duration: 200 }}>
                     <ItemCard
                         groupId={data.list.groupId}
+                        isSelfClaimable={data.list.isSelfClaimable}
                         {isTileView}
                         {item}
                         onPublicList={!data.loggedInUser && data.list.public}
@@ -370,6 +371,7 @@
                 <div animate:flip={{ duration: flipDurationMs }}>
                     <ItemCard
                         groupId={data.list.groupId}
+                        isSelfClaimable={data.list.isSelfClaimable}
                         {isTileView}
                         {item}
                         onDecreasePriority={handleDecreasePriority}
