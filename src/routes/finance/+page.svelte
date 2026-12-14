@@ -158,78 +158,58 @@
             {#if data.targets.length === 0}
                 <p class="subtext">{$t("finance.no-gift-targets")}</p>
             {:else}
-                <div class="overflow-x-auto">
-                    <table class="table" data-testid="gift-targets">
-                        <thead>
-                            <tr>
-                                <th>{$t("finance.name")}</th>
-                                <th class="text-right">{$t("finance.target-budget")}</th>
-                                <th class="text-right">{$t("finance.amount-spent")}</th>
-                                <th class="w-1/3 text-right">{$t("finance.budget-status")}</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {#each data.targets as target (target.id)}
-                                {@const progress = budgetProgress(target)}
-                                <tr>
-                                    <td class="font-bold">{target.name}</td>
-                                    <td class="text-right">
-                                        <form
-                                            method="POST"
-                                            action="?/updateTarget"
-                                            class="flex items-center justify-end gap-2"
-                                        >
-                                            <input type="hidden" name="id" value={target.id} />
-                                            <input type="hidden" name="currency" value={target.currency} />
-                                            <input
-                                                class="input input-sm w-28 text-right"
-                                                type="number"
-                                                min="0"
-                                                step="0.01"
-                                                name="targetAmount"
-                                                value={(target.targetAmount / 100).toFixed(2)}
-                                                onchange={(e) =>
-                                                    (e.currentTarget.form as HTMLFormElement).requestSubmit()}
-                                            />
-                                            <span class="subtext">{target.currency}</span>
-                                        </form>
-                                    </td>
-                                    <td class="text-right">{formatNumberAsPrice(target.currency, target.total)}</td>
-                                    <td class="text-right">
-                                        {#if progress === null}
-                                            <span class="subtext">—</span>
-                                        {:else}
-                                            <div class="flex flex-col items-end gap-1">
-                                                <Progress value={progress} max={100} class="w-full" />
-                                                {#if target.reached}
-                                                    <span class="badge preset-filled-success-600-400 text-xs">
-                                                        <iconify-icon icon="ion:checkmark-circle"></iconify-icon>
-                                                        {$t("finance.budget-reached")}
-                                                    </span>
-                                                {:else}
-                                                    <span class="subtext text-xs">{progress}%</span>
-                                                {/if}
-                                            </div>
-                                        {/if}
-                                    </td>
-                                    <td class="text-right">
-                                        <form method="POST" action="?/deleteTarget" class="inline">
-                                            <input type="hidden" name="id" value={target.id} />
-                                            <button
-                                                class="btn btn-icon btn-icon-sm preset-tonal-error"
-                                                type="submit"
-                                                title={$t("finance.remove-target")}
-                                                aria-label={$t("finance.remove-target")}
-                                            >
-                                                <iconify-icon icon="ion:trash-outline"></iconify-icon>
-                                            </button>
-                                        </form>
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
+                <div
+                    class="grid grid-cols-2 gap-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+                    data-testid="gift-targets"
+                >
+                    {#each data.targets as target (target.id)}
+                        {@const amountId = `target-amount-${target.id}`}
+                        <div
+                            class="preset-filled-surface-50-950 inset-ring-surface-200-800 hover:inset-ring-primary-500 focus-within:inset-ring-primary-500 rounded-container flex items-center gap-1.5 px-1.5 py-1 inset-ring transition-colors"
+                        >
+                            <Avatar class="size-6 shrink-0" user={{ name: target.name, picture: null }} />
+                            <div
+                                class="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-center md:justify-between md:gap-1.5"
+                            >
+                                <span class="min-w-0 truncate text-xs leading-tight font-semibold" title={target.name}>
+                                    {target.name}
+                                </span>
+                                <form
+                                    method="POST"
+                                    action="?/updateTarget"
+                                    class="flex min-w-0 items-center gap-1 md:shrink-0"
+                                >
+                                    <input type="hidden" name="id" value={target.id} />
+                                    <input type="hidden" name="currency" value={target.currency} />
+                                    <label class="subtext shrink-0 text-[11px] font-medium" for={amountId}>
+                                        {$t("finance.budget")}
+                                    </label>
+                                    <input
+                                        class="input input-xs w-20 px-1 py-0 text-right text-[11px] font-bold tabular-nums"
+                                        id={amountId}
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        name="targetAmount"
+                                        value={(target.targetAmount / 100).toFixed(2)}
+                                        onchange={(e) => (e.currentTarget.form as HTMLFormElement).requestSubmit()}
+                                        title={$t("finance.target-budget")}
+                                    />
+                                </form>
+                            </div>
+                            <form method="POST" action="?/deleteTarget" class="shrink-0">
+                                <input type="hidden" name="id" value={target.id} />
+                                <button
+                                    class="btn btn-icon btn-icon-xs preset-tonal-error opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+                                    type="submit"
+                                    title={$t("finance.remove-target")}
+                                    aria-label={$t("finance.remove-target")}
+                                >
+                                    <iconify-icon icon="ion:trash-outline"></iconify-icon>
+                                </button>
+                            </form>
+                        </div>
+                    {/each}
                 </div>
             {/if}
 
