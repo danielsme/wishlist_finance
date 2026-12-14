@@ -184,7 +184,6 @@ export const getItems = async (listId: string, options: GetItemsOptions) => {
     // In "approval" mode, don't show items awaiting approval unless the logged in user is the owner or manager
     if (
         options.suggestionMethod === "approval" &&
-        !options.loggedInUserId &&
         options.loggedInUserId !== options.listOwnerId &&
         !options.listManagers?.has(options.loggedInUserId || "")
     ) {

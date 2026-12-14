@@ -101,7 +101,7 @@ export const DELETE: RequestHandler = async ({ params }) => {
             id: membership.id
         }
     });
-    deleteLists(params.userId, group.id);
+    await deleteLists(params.userId, group.id);
 
     return new Response(JSON.stringify({ membership }), { status: 200 });
 };

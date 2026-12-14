@@ -70,6 +70,7 @@ export const load = (async ({ url }) => {
             },
             items: {
                 select: {
+                    addedById: true,
                     approved: true,
                     item: {
                         select: {
@@ -96,12 +97,6 @@ export const load = (async ({ url }) => {
                             }
                         }
                     }
-                },
-                where: {
-                    addedBy:
-                        config.suggestions.enable && config.suggestions.method === "surprise"
-                            ? { username: user.username }
-                            : undefined
                 }
             },
             _count: {
@@ -211,7 +206,16 @@ export const load = (async ({ url }) => {
         myLists: myLists
             .filter((list) => listIdFilter.length === 0 || listIdFilter.includes(list.id))
             .map((list) => {
-                const visibleItems = list.items.filter(({ item }) => isVisible(item));
+                const ownerAndManagerIds = new Set([list.owner.id, ...list.managers.map(({ user }) => user.id)]);
+                const visibleItems = list.items
+                    .filter(({ item }) => isVisible(item))
+                    // In "surprise" mode the owner only sees items added by themselves or a manager,
+                    // matching the list detail page.
+                    .filter(
+                        ({ addedById }) =>
+                            !(config.suggestions.enable && config.suggestions.method === "surprise") ||
+                            ownerAndManagerIds.has(addedById)
+                    );
                 return {
                     id: list.id,
                     name: list.name,
@@ -240,7 +244,18 @@ export const load = (async ({ url }) => {
         otherLists: otherLists
             .filter((list) => listIdFilter.length === 0 || listIdFilter.includes(list.id))
             .map((list) => {
-                const visibleItems = list.items.filter(({ item }) => isVisible(item));
+                const ownerAndManagerIds = new Set([list.owner.id, ...list.managers.map(({ user }) => user.id)]);
+                const isManager = list.owner.id !== user.id && ownerAndManagerIds.has(user.id);
+                const approvalMode = config.suggestions.enable && config.suggestions.method === "approval";
+                const surpriseMode = config.suggestions.enable && config.suggestions.method === "surprise";
+
+                // Mirror the visibility rules the list detail page applies through `getItems`: only
+                // owners and managers see items awaiting approval, and in "surprise" mode managers
+                // only see items added by the owner or another manager.
+                const visibleItems = list.items
+                    .filter(({ item }) => isVisible(item))
+                    .filter(({ approved }) => !approvalMode || isManager || approved)
+                    .filter(({ addedById }) => !surpriseMode || !isManager || ownerAndManagerIds.has(addedById));
                 const claimedCount = visibleItems
                     .filter((it) => it.approved)
                     .reduce((accum, { item }) => {
@@ -251,7 +266,6 @@ export const load = (async ({ url }) => {
                 const itemCount = visibleItems
                     .filter((it) => it.approved)
                     .reduce((accum, { item }) => accum + (item.quantity || 1), 0);
-                const ownerAndManagerIds = new Set([list.owner.id, ...list.managers.map(({ user }) => user.id)]);
                 const toTableItem = (li: { item: (typeof list.items)[number]["item"] }) => ({
                     id: li.item.id,
                     name: li.item.name,

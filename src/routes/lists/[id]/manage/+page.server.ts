@@ -173,7 +173,7 @@ export const actions: Actions = {
         }
 
         try {
-            deleteList(params.id);
+            await deleteList(params.id);
         } catch (err) {
             logger.error({ err }, "Unable to delete list");
             return fail(500, { action: "delete", success: false, message: $t("errors.unable-to-delete-list") });
