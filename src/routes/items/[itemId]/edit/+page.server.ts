@@ -14,7 +14,7 @@ import { requireLogin } from "$lib/server/auth";
 import { extractFormData, getItemUpdateSchema } from "$lib/server/validations";
 import z from "zod";
 import type { List, Prisma } from "$lib/generated/prisma/client";
-import { userCanEditOnSomeList } from "$lib/item-util";
+import { userCanEditItemLists, userCanEditOnSomeList } from "$lib/item-util";
 
 export const load: PageServerLoad = async ({ params }) => {
     const user = requireLogin();
@@ -240,6 +240,7 @@ interface ItemForListDetermination {
         list: {
             id: string;
             ownerId: string;
+            managers: { userId: string }[];
         };
     }[];
 }
@@ -249,8 +250,14 @@ const determineListsForUpdate = async (
     lists: string[] | undefined,
     mostWanted: boolean
 ) => {
-    // User who did not create the item cannot update the lists
-    if (item.createdById !== user.id) {
+    // Only whoever created the item, or the owner/manager of one of the lists it is on, can change
+    // which lists the item belongs to.
+    if (
+        !userCanEditItemLists(
+            { createdById: item.createdById, lists: item.lists.map(({ list }) => ({ list })) },
+            user.id
+        )
+    ) {
         return undefined;
     }
     if (lists === undefined) {
@@ -280,11 +287,13 @@ const determineListsForUpdate = async (
     const nextDisplayOrderByList = await getNextDisplayOrderForLists([...desiredListIds], mostWanted);
 
     const listItemsToDelete = item.lists
-        // only the list owner or the person who added the item can remove it from the list
+        // the list owner, a manager of the list or the person who added the item can remove it
         .filter(
             (listItem) =>
                 !desiredListIds.has(listItem.list.id) &&
-                (listItem.addedById === user.id || listItem.list.ownerId === user.id)
+                (listItem.addedById === user.id ||
+                    listItem.list.ownerId === user.id ||
+                    listItem.list.managers.some(({ userId }) => userId === user.id))
         )
         .map(({ id }) => id);
 

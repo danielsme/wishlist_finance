@@ -12,6 +12,7 @@ import {
     getFinanceListsForUser,
     getGiftTargets,
     getGroupMembers,
+    getGroupWishlists,
     toMinorUnits,
     updateGiftTargetAmount
 } from "$lib/server/finance";
@@ -29,10 +30,11 @@ export const load = (async () => {
         }
     }
 
-    const [lists, targets, groupMembers] = await Promise.all([
+    const [lists, targets, groupMembers, groupWishlists] = await Promise.all([
         getFinanceListsForUser(user.id, activeMembership.groupId),
         getGiftTargets(activeMembership.groupId),
-        getGroupMembers(activeMembership.groupId)
+        getGroupMembers(activeMembership.groupId),
+        getGroupWishlists(activeMembership.groupId)
     ]);
 
     // Each list is settled on its own and the payments are then combined, so a reimbursement is
@@ -52,6 +54,7 @@ export const load = (async () => {
         targets,
         targetByListId: [...targetByListId.entries()],
         groupMembers: groupMembers.map(({ id, name }) => ({ id, name })),
+        groupWishlists: groupWishlists.map(({ id, name }) => ({ id, name })),
         defaultCurrency: lists[0]?.currency ?? "EUR"
     };
 }) satisfies PageServerLoad;
@@ -81,6 +84,13 @@ export const actions: Actions = {
                 return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
             }
             personName = groupMembers.find((m) => m.id === userId)?.name ?? "";
+        } else if (member.startsWith("list:")) {
+            const wishlistId = member.slice("list:".length);
+            const wishlist = (await getGroupWishlists(activeMembership.groupId)).find(({ id }) => id === wishlistId);
+            if (!wishlist) {
+                return fail(400, { success: false, error: $t("errors.finance-member-not-in-list") });
+            }
+            personName = wishlist.name;
         } else if (name === "") {
             return fail(400, { success: false, error: $t("errors.finance-member-name-required") });
         }

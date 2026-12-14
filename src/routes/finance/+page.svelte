@@ -223,13 +223,25 @@
                     <label class="text-xs font-semibold" for="target-member">
                         {$t("finance.who-is-this-gift-for")}
                     </label>
-                    <select class="input input-sm" id="target-member" name="member">
+                    <select class="input input-sm sm:w-56" id="target-member" name="member">
                         <option value="">{$t("finance.custom-person")}</option>
-                        {#each data.groupMembers as member (member.id)}
-                            <option value={"user:" + member.id}>{member.name}</option>
-                        {/each}
+                        {#if data.groupMembers.length > 0}
+                            <optgroup label={$t("finance.registered-members")}>
+                                {#each data.groupMembers as member (member.id)}
+                                    <option value={"user:" + member.id}>{member.name}</option>
+                                {/each}
+                            </optgroup>
+                        {/if}
+                        {#if data.groupWishlists.length > 0}
+                            <optgroup label={$t("finance.people-from-wishlists")}>
+                                {#each data.groupWishlists as wishlist (wishlist.id)}
+                                    <option value={"list:" + wishlist.id}>{wishlist.name}</option>
+                                {/each}
+                            </optgroup>
+                        {/if}
                     </select>
                 </div>
+                <span class="subtext self-end pb-2 text-xs">{$t("finance.or")}</span>
                 <div class="flex flex-col gap-1">
                     <label class="text-xs font-semibold" for="target-name">{$t("finance.person-name")}</label>
                     <input

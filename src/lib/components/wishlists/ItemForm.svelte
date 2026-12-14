@@ -66,6 +66,12 @@
     // current user is the creator.
     const canHideFromUsers = $derived(!item.createdById || item.createdById === userId);
 
+    // Whoever created the item, or the owner/manager of one of the lists it is on, can change which
+    // lists the item belongs to.
+    const canEditItemLists = $derived(
+        !item.createdById || item.createdById === userId || (productData.lists?.some((list) => list.canModify) ?? false)
+    );
+
     const listsHavingItem = $derived.by(() => {
         return productData.lists
             ? productData.lists.reduce(
@@ -349,7 +355,7 @@
     >
         <div class="flex items-end justify-between">
             <legend id="lists-label">{$t("wishes.lists")}</legend>
-            {#if !item.createdById || item.createdById === userId}
+            {#if canEditItemLists}
                 <button
                     class="preset-tonal-primary border-primary-500 btn btn-sm border"
                     onclick={selectAll}
@@ -360,7 +366,7 @@
             {/if}
         </div>
 
-        {#if item.createdById && item.createdById !== userId}
+        {#if !canEditItemLists}
             <p class="text-warning-800-200 text-sm">{$t("wishes.cannot-update-lists-of-item")}</p>
         {/if}
 
@@ -368,7 +374,7 @@
             class={[
                 "border-surface-500 rounded-container flex h-36 flex-col space-y-2 overflow-auto border p-2",
                 form?.errors?.lists && "input-invalid",
-                item.createdById && item.createdById !== userId && "disabled"
+                !canEditItemLists && "disabled"
             ]}
         >
             {#snippet displayList(list: ListProps)}
