@@ -452,6 +452,26 @@ export const computeCumulativeReimbursements = (
     return settled.toSorted((a, b) => b.amount - a.amount);
 };
 
+/**
+ * Simplifies the debts across all lists using each person's global net balance: A's positive and
+ * negative balances are cancelled out before matching debtors to creditors. This produces fewer
+ * payments (e.g. A→B and B→C collapse into A→C + B→C) but it can pair people who never shared a
+ * list, so it is offered as an alternative view rather than the default.
+ */
+export const computeSmartReimbursements = (
+    lists: { members: { key: string; balance: number }[] }[]
+): FinanceReimbursement[] => {
+    const balances = new Map<string, number>();
+    for (const list of lists) {
+        for (const member of list.members) {
+            balances.set(member.key, (balances.get(member.key) ?? 0) + member.balance);
+        }
+    }
+    return computeReimbursements([...balances.entries()].map(([key, balance]) => ({ key, balance }))).toSorted(
+        (a, b) => b.amount - a.amount
+    );
+};
+
 export const computeFinanceSummary = (
     members: {
         id: string;
@@ -606,4 +626,116 @@ export const verifyUserCanManageFinanceList = async (listId: string, userId: str
     }
 
     return list;
+};
+
+/**
+ * A gift target defines a person that must receive a gift and the budget allocated for it. It is
+ * linked to a finance list that tracks the actual expenses for that gift.
+ */
+export interface GiftTargetView {
+    id: string;
+    userId: string | null;
+    name: string;
+    targetAmount: number;
+    currency: string;
+    listId: string | null;
+    total: number;
+    reached: boolean;
+}
+
+/**
+ * Returns every gift target of a group with the total spent on the linked finance list and whether
+ * the target budget has been reached.
+ */
+export const getGiftTargets = async (groupId: string): Promise<GiftTargetView[]> => {
+    const targets = await client.giftTarget.findMany({
+        where: { groupId },
+        include: {
+            user: { select: { name: true } },
+            list: {
+                include: { items: { select: { price: true, quantity: true, excluded: true } } }
+            }
+        }
+    });
+
+    return targets
+        .map((target) => {
+            const total = target.list
+                ? target.list.items
+                      .filter((item) => !item.excluded)
+                      .reduce((accum, item) => accum + item.price * item.quantity, 0)
+                : 0;
+            return {
+                id: target.id,
+                userId: target.userId,
+                name: target.user?.name ?? target.name ?? "",
+                targetAmount: target.targetAmount,
+                currency: target.currency,
+                listId: target.listId,
+                total,
+                reached: target.targetAmount > 0 && total >= target.targetAmount
+            } as GiftTargetView;
+        })
+        .toSorted((a, b) => a.name.localeCompare(b.name));
+};
+
+/**
+ * Creates a finance list for a gift target when none is linked yet. The list is named after the
+ * recipient so it can be recognised at a glance in the finance table.
+ */
+export const ensureGiftTargetList = async (targetId: string, ownerId: string, groupId: string): Promise<void> => {
+    const target = await client.giftTarget.findUnique({
+        where: { id: targetId },
+        include: { user: { select: { name: true } } }
+    });
+    if (!target || target.listId) return;
+
+    const personName = target.user?.name ?? target.name ?? "Regalo";
+
+    const list = await client.financeList.create({
+        data: {
+            name: `Regalo per ${personName}`,
+            currency: target.currency,
+            ownerId,
+            groupId,
+            members: {
+                create: [{ userId: ownerId, percentage: 100 }]
+            }
+        }
+    });
+
+    await client.giftTarget.update({
+        where: { id: targetId },
+        data: { listId: list.id }
+    });
+};
+
+export const createGiftTarget = async (
+    groupId: string,
+    ownerId: string,
+    data: { userId: string | null; name: string; targetAmount: number; currency: string }
+) => {
+    const target = await client.giftTarget.create({
+        data: {
+            groupId,
+            userId: data.userId,
+            name: data.userId ? null : data.name,
+            targetAmount: data.targetAmount,
+            currency: data.currency
+        }
+    });
+    await ensureGiftTargetList(target.id, ownerId, groupId);
+    return target;
+};
+
+export const updateGiftTargetAmount = async (id: string, targetAmount: number) =>
+    client.giftTarget.update({ where: { id }, data: { targetAmount } });
+
+export const deleteGiftTarget = async (id: string) => {
+    const target = await client.giftTarget.findUnique({ where: { id }, select: { listId: true } });
+    await client.giftTarget.delete({ where: { id } });
+    // The linked finance list was created specifically for this target, so remove it as well.
+    if (target?.listId) {
+        await client.financeList.delete({ where: { id: target.listId } });
+    }
 };

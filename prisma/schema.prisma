@@ -31,6 +31,7 @@ model User {
     financeMemberships  FinanceMember[]
     financeItemsPaid    FinanceItem[]         @relation("FinanceItemPayer")
     financeItemsAdded   FinanceItem[]         @relation("FinanceItemCreator")
+    giftTargets         GiftTarget[]
 
     @@map("user")
 }
@@ -69,6 +70,7 @@ model Group {
     UserGroupMembership UserGroupMembership[]
     lists               List[]
     financeLists        FinanceList[]
+    giftTargets         GiftTarget[]
 
     @@map("group")
 }
@@ -256,6 +258,7 @@ model FinanceList {
     createdAt DateTime        @default(now())
     members   FinanceMember[]
     items     FinanceItem[]
+    giftTarget GiftTarget?
 
     @@index([ownerId])
     @@index([groupId])
@@ -301,4 +304,21 @@ model FinanceItem {
     @@index([listId])
     @@index([paidById])
     @@map("finance_item")
+}
+
+model GiftTarget {
+    id           String      @id @unique @default(uuid())
+    group        Group       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+    groupId      String
+    user         User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    userId       String?
+    name         String?
+    targetAmount Int         @default(0)
+    currency     String      @default("EUR")
+    list         FinanceList? @relation(fields: [listId], references: [id], onDelete: SetNull)
+    listId       String?     @unique
+
+    @@index([groupId])
+    @@index([userId])
+    @@map("gift_target")
 }
