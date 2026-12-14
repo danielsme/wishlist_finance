@@ -230,8 +230,10 @@ export const load = (async ({ url }) => {
                         mostWanted: item.mostWanted,
                         price: item.price,
                         itemPrice: item.itemPrice,
-                        claimed: item.claims.length > 0,
-                        purchased: item.claims.some((claim) => claim.purchased)
+                        // The owner of the list must not see whether their own wishes have been
+                        // claimed or purchased, so the surprise is preserved for them.
+                        claimed: false,
+                        purchased: false
                     }))
                 };
             }),
